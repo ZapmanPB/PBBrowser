@@ -47,12 +47,18 @@ TextFile  = File di testo|*.txt
 RTFFile   = File RTF|*.rtf
 
 ; --- Project backup & shared tool messages ---
-ErrorWithFile   = Errore di accesso al file:
-NotForTempFile  = Spiacenti! Questa funzione non può essere eseguita su un file non salvato.%newline%Salva il file di codice prima di eseguire questa funzione.
-MakeACopy       = Si consiglia di fare una copia di tutti i file che possono essere modificati da questa funzione prima di eseguirla.%newline%Fai clic su %quote%SÌ%quote% per fare la copia, oppure su %quote%NO%quote% per lavorare sui file attuali.%newline%%newline%In caso di copia, il progetto attuale verrà lasciato intatto e i file modificati verranno salvati in una nuova cartella.
-SelectFolder    = Assegna un nome alla cartella di copia:
-CopyFailed      = La copia è fallita.
-FilesAreUpdated = L'operazione è terminata. Ricarica il/i file nell'IDE di PureBasic per visualizzare il risultato.
+ErrorWithFile    = Errore di accesso al file:
+CopyFailed       = La copia è fallita.
+FilesAreUpdated  = L'operazione è terminata. Ricarica il/i file nell'IDE di PureBasic per visualizzare il risultato.
+RD_CopyList      = Copia l'elenco completo
+RD_LocateIDE     = Localizza nell'IDE
+SiblingPbpTitle  = File di progetto rilevato
+SiblingPbpPrompt = Il file '%file%' sembra appartenere al progetto '%project%' nella stessa cartella.%newline%%newline%Vuoi estendere l'analisi all'intero progetto?
+DontShowToolHelp = Non mostrare più questa guida
+BR_RefUnitHint   = Fai doppio clic sul nome per accedere alla posizione principale di questa procedura/macro
+BR_RefGroupHint  = Fai doppio clic sul nome per accedere alla posizione principale di questo gruppo
+BR_GraphBtn      = Mappa
+BR_GraphFit      = Adatta
 
 
 ; ==============================================================================
@@ -79,15 +85,18 @@ ConstantsUpdateDone     = L'aggiornamento delle costanti è completato.
 [MainWindow]
 
 ; --- Top bar (Source & Search) ---
-MainFileLabel      = Sorgente/Progetto: 
-SelectMainFile     = Seleziona il file principale di PureBasic da esaminare:
-SaveFilePrompt     = Devi salvare il file affinché PBBrowser possa navigare al suo interno.
-Expression         = Espressione: 
-LookUp             = Vedi
-SearchInstructions = Puoi cercare nomi di variabili, procedure, funzioni, costanti, campi o strutture in tutti i file elencati nella scheda %quote%File%quote% (usa %quote%…%quote% all'inizio o alla fine di una parola per una ricerca parziale).%newline%È possibile anche cercare espressioni complesse (più parole). Fai clic sul pulsante %quote%+%quote% per affinare le opzioni o accedere a Trova/Sostituisci.
-ToolTip+           = Fai clic qui per aprire la finestra %quote%Trova/Sostituisci%quote%.
-Exploration        = Esplorazione
-RefreshEx          = Rilancia l'esplorazione approfondita sulla versione attuale del progetto.
+MainFileLabel         = Sorgente/Progetto: 
+SelectMainFile        = Seleziona il file principale di PureBasic da esaminare:
+SaveFilePrompt        = Devi salvare il file affinché PBBrowser possa navigare al suo interno.
+Expression            = Espressione: 
+LookUp                = Vedi
+SearchInstructions    = Puoi cercare nomi di variabili, procedure, funzioni, costanti, campi o strutture in tutti i file elencati nella scheda %quote%File%quote% (usa %quote%…%quote% all'inizio o alla fine di una parola per una ricerca parziale).%newline%È possibile anche cercare espressioni complesse (più parole). Fai clic sul pulsante %quote%+%quote% per affinare le opzioni o accedere a Trova/Sostituisci.
+ToolTip+              = Fai clic qui per aprire la finestra %quote%Trova/Sostituisci%quote%.
+Exploration           = Esplorazione
+RefreshEx             = Rilancia l'esplorazione approfondita sulla versione attuale del progetto.
+OpenProjectTooltip    = Apri un file principale o un progetto PureBasic
+RecentProjectsTooltip = Progetti e file recenti
+MenuProjRemove        = Rimuovi dall'elenco
 
 ; --- Main tabs ---
 Files   = File
@@ -254,7 +263,7 @@ PBBSetValueColor          = Colore per le menzioni 'Set', 'Read', 'Param',...:
 [Errors]
 
 CodeMismatchAlert     = Codice non conforme!!%newline%Ho trovato un %quote%%EndString$%%quote% senza %quote%%StartString$%%quote% corrispondente, in %nFile$%%newline%Riga: 
-ErrorWhileReadingFile = Uno o più file dichiarati come 'Include' o 'XInclude' sono vuoti o non esistono all'indirizzo indicato. PBBrowser non può completare la sua analisi.%newline%%newline%File vuoti o mancanti:
+ErrorWhileReadingFile = Uno o più file dichiarati come 'Include' o 'XInclude' sono vuoti o non esistono all'indirizzo indicato. PBBrowser continuerà l'analisi in modalità ridotta ignorando i file mancanti.%newline%%newline%File vuoti o mancanti:
 IncludedFileError     = Errore nei file inclusi
 UnfoundGadgetNumber   = Nella procedura %quote%FillElementREGadget()%quote%, il numero di gadget non è stato trovato!%newline%PBBTypeNames$(TypeOfElement): 
 
@@ -343,15 +352,22 @@ CosmeticFileTransformerEx    = Riformatta in un solo passaggio ultraveloce tutti
 CreateUpdateProjectTitle = Crea o aggiorna un 'progetto' PureBasic
 CreateUpdateProjectEx    = Come puoi fare manualmente dal menu 'Progetto' dell'editor di PureBasic, questa funzione crea o sincronizza un file di progetto (.pbp) a partire dall'albero di inclusione compilato da PBBrowser. I progetti PureBasic consentono in particolare di:%newline%•%nonbreakingspace%Mantenere un elenco completo dei file sorgente e delle risorse binarie necessari al programma;%newline%•%nonbreakingspace%Abilitare il completamento automatico dell'IDE per procedure, strutture, variabili e costanti dichiarate nei file inclusi;%newline%•%nonbreakingspace%Centralizzare opzioni di compilazione, icone e informazioni di versione;%newline%•%nonbreakingspace%Caricare in una sola volta i file utili per una determinata fase di sviluppo.%newline%%newline%Se il progetto esiste già, PBBrowser proporrà di aggiungere i nuovi file rilevati nel codice ('IncludeFile', 'XIncludeFile' e 'IncludeBinary') e di rimuovere gli eventuali file obsoleti non più referenziati.%newline%%newline%Se il progetto non esiste ancora, verrà creato automaticamente riprendendo le opzioni di compilazione del file principale.
 DefaultTarget            = Obiettivo predefinito
-NoProjectFound           = Nessun progetto trovato per il codice esaminato.%newline%Cosa desideri fare?
 LookForProjectManually   = Seleziona manualmente il progetto
 CreateNewProject         = Crea un nuovo progetto
 ProjectAllreadyOpen      = Questo progetto è attualmente aperto in PureBasic e non può essere modificato.%newline%Chiudilo se desideri esaminarlo e aggiornarlo, quindi fai clic su OK.
-WouldYouAdd              = I seguenti file sono presenti nel codice del tuo programma ma non nel progetto.%newline%Vuoi aggiungerli al progetto?
-WouldYouDel              = I seguenti file sono presenti nel progetto ma non sono citati in alcuna parte del codice del tuo programma.%newline%Vuoi rimuoverli dal progetto?
-FilesToDelete            = File che potrebbero essere rimossi dal progetto:
-ProjectNotModified       = Il progetto era già aggiornato. Non è stato modificato.
-WouldYouOpenProject      = Vuoi aprire il progetto nell'editor di PureBasic?
+CUP_SecProject           = Progetto PureBasic (.pbp)
+CUP_SecFiles             = File da sincronizzare
+CUP_SelectAll            = Seleziona / deseleziona tutto
+CUP_ColAction            = Azione
+CUP_ColFile              = File
+CUP_AddSrc               = + Sorgente
+CUP_AddBin               = + Binario
+CUP_Remove               = - Rimuovi
+CUP_StatusNew            = Verrà creato un nuovo file di progetto.
+CUP_StatusUpdate         = Progetto esistente — %1 modifica/he rilevata/e.
+CUP_StatusUpToDate       = Progetto esistente — già aggiornato.
+CUP_StatusOpenIDE        = Attenzione: questo progetto è attualmente aperto nell'IDE PureBasic.
+CUP_OpenInIDE            = Apri il progetto nell'editor PureBasic
 
 ; --- Tool 3: Retrieve PBBrowser Source Code (PBB_CustomTools.pb) ---
 ExportSourceCodeTitle = Recuperare il codice sorgente di PBBrowser
@@ -408,6 +424,9 @@ FT_RewriteBinPaths = Adatta i percorsi IncludeBinary e UseIcon alla cartella di 
 FT_SecOutput       = Destinazione di esportazione
 FT_OpenInIDE       = Apri il file generato nell'IDE PureBasic
 FT_FileFilter      = Sorgente PureBasic (*.pb)|*.pb|Tutti i file (*.*)|*.*
+NotForTempFile     = Spiacenti! Questa funzione non può essere eseguita su un file non salvato.%newline%Salva il file di codice prima di eseguire questa funzione.
+SelectFolder       = Assegna un nome alla cartella di copia:
+BackupCopyInfo     = Si consiglia di lavorare su una copia di sicurezza del progetto prima di modificare i file.%newline%Deseleziona la casella qui sotto per modificare direttamente i file attuali del progetto.
 
 
 ; ==============================================================================
@@ -481,25 +500,137 @@ StrikeOut    = Barrato
 CAFDemoText  = Sempre caro mi fu quest'ermo colle,%newline%E questa siepe, che da tanta parte%newline%Dell'ultimo orizzonte il guardo esclude.
 
 
-; ==============================================================================
-; 7. UNUSED OR LEGACY ENTRIES
-; ==============================================================================
+[RedundancyTool]
 
-[UnusedOrLegacy]
+RedundancyToolTitle = Rilevatore di ridondanza del codice
+RedundancyToolEx    = Analizza in un solo passaggio tutte le procedure e le macro del progetto per individuare blocchi di codice duplicati o quasi identici — anche quando stringhe, numeri o piccoli dettagli sono stati modificati dopo un copia-incolla. I tuoi file sorgente originali non vengono mai modificati.%newline%%newline%Grazie al suo comparatore interattivo e ai filtri regolabili, questo strumento risponde a tre esigenze:%newline%%newline%•%nonbreakingspace%Scovare i copia-incolla nascosti in tutto il progetto: a differenza di una semplice ricerca testuale, il motore individua sequenze strutturalmente simili tramite identità ponderata dei token e ordine posizionale, portando alla luce il debito tecnico accumulato nel tempo.%newline%•%nonbreakingspace%Confrontare i duplicati fianco a fianco: fai clic su qualsiasi coppia rilevata per visualizzare contemporaneamente Zona A e Zona B con file e intervalli di righe esatti, capendo subito cosa conviene fattorizzare in una procedura condivisa.%newline%•%nonbreakingspace%Esportare un report pronto per il refactoring: copia con un clic l'elenco ordinato delle ridondanze negli appunti per pianificare una pulizia o fornire obiettivi precisi a un assistant IA.
+RD_Analyzing        = Analisi in corso...
+RD_ZoneA            = Zona A
+RD_ZoneB            = Zona B
+RD_StatusSummary    = %1 blocchi | %2 token (%3 unici) | %4 coppia/e — Token: %5 ms, Scansione: %6 ms
+RD_MinWindow        = Finestra min:
+RD_MinScore         = Soglia (%):
+RD_NormLit          = Normalizza $STR/$NUM
+RD_SkipDecl         = Ignora Protected/Static
+RD_SkipCrossExt     = Ignora tra librerie esterne
+RD_SkipStandalone   = Escludi file autonomi (#PB_Compiler_IsMainFile)
+RD_ColScore         = Score
+RD_ColTok           = Tok
+RD_FilterGain       = Filtra per guadagno di compattezza
+RD_IncludeSemantic  = Includi sovrapposizioni semantiche
+RD_CopyPair         = Copia la coppia
 
-; --- Commented-out tools in PBB_NativeTools.pb ---
-UpdateFunctionsTitle = Aggiornamento delle funzioni native
-UpdateFunctionsEx    = Per colorare gli elementi del codice, PBBrowser elenca le funzioni native di PureBasic esaminando il file di aiuto %quote%PureBasic.chm%quote% fornito con ogni versione di PureBasic. Facendo clic su %quote%Esegui%quote%, aggiornerai questo elenco a partire dall'ultima versione di PureBasic installata sul tuo computer. È questa versione, per impostazione predefinita, che è stata utilizzata per stabilire l'elenco attuale. Ma, se hai appena installato una versione più recente di PureBasic, potrebbe essere utile effettuare un aggiornamento. In tal caso, fai clic su 'Esegui'.
-UpdatePBExeEx        = Quando fai clic su un nome di file o di procedura, PBBrowser cerca di aprirlo inviando un messaggio all'editor di PureBasic.%newline%Se hai installato più versioni di PureBasic, potresti voler utilizzare una di preferenza. Tieni presente che se PBBrowser è stato avviato da un editor utilizzando il menu 'Strumenti' o tramite una scorciatoia da tastiera, sarà sempre questa versione dell'editor a essere utilizzata da PBBrowser, finché non sarà chiamata da un'altra versione dell'editor. Pertanto, se stai lavorando contemporaneamente con più versioni di PureBasic, PBBrowser risponderà sempre alla versione che ha avviato un dialogo con lui. Tuttavia, puoi fare clic su 'Esegui' per indicare la tua preferenza.
 
-; --- Reserved keys ---
-Introduction        = Introduzione
-SearchInProgress    = Ricerca in corso...
-CreateFolderError   = Impossibile creare la cartella 
-ElementMissingError = 'Element' senza 'EndElement'!%newline%File: 
-UnclosedQuoteError  = Virgolette di apertura non chiuse.
-ConstantNameError   = Errore di analisi in una dichiarazione 'Include' (costante non trovata):
-Fields              = Campi
-Imports             = Import
-used                = utilizzato/a
-Close               = Chiudi
+[BranchTool]
+
+BranchToolTitle         = Rilevatore di rami logici
+BranchToolEx            = Mappa automaticamente l'architettura reale del progetto analizzando il grafo delle chiamate e le strutture dati condivise — senza regolazioni obbligatorie e senza mai modificare i file sorgente. La sua finestra non modale può restare aperta in parallelo a PBBrowser e all'IDE PureBasic.%newline%%newline%Questo strumento risponde a tre esigenze:%newline%%newline%•%nonbreakingspace%Ottenere una visione d'insieme su un progetto complesso: distingue automaticamente Dispatcher (orchestratori), Giocolieri, Rami logici (e sottorami), Grandi e Piccole isole, Inizializzazione, Strumenti privati, Helper comuni, codice Fuori ambito e Orfani. Puoi escludere librerie esterne o file 'MainFile' e scegliere se tenere conto dell'ordine attuale del codice.%newline%•%nonbreakingspace%Ispezionare i confini modulari e navigare nel codice: seleziona o cerca un ramo o una procedura per visualizzarne coesione, punti di ingresso, uscite di dominio, chiamanti esterni, accordo grafo/codice e motivo della classificazione, con sincronizzazione automatica o puntuale verso l'IDE e PBBrowser.%newline%•%nonbreakingspace%Preparare la modularizzazione e la documentazione: copia dal menu dedicato l'albero della selezione, un estratto dettagliato o l'elenco completo negli appunti per riorganizzare il progetto, individuare codice inutilizzato o fornire a un assistente IA una panoramica affidabile dell'architettura.
+BR_SkipExt              = Ignora lib esterne
+BR_Analyzing            = Analisi dei rami logici in corso...
+BR_StatusSummary        = %1 unità | %2 rami | %3 utilità | %4 dispatcher | %5 ms
+BR_ColUnits             = Unità
+BR_ColLines             = Righe
+BR_ColCohesion          = Coesione
+BR_ColFiles             = File
+BR_BoundaryTitle        = Confine modulare e accoppiamento
+BR_CatDispatchers       = Dispatcher (Orchestratori)
+BR_CatBranches          = Rami logici
+BR_CatOrphans           = Orfani / Inutilizzati
+BR_CatHelpers           = Helper (Strumenti comuni)
+BR_InternalCalls        = Interne
+BR_EntryPoints          = Punti di ingresso
+BR_ShortIn              = In
+BR_ShortOut             = Out
+BR_CatIslands           = Piccole isole
+BR_CopyExcerpt          = Copia estratto
+BR_UseOrgOrder          = Tieni conto dell'ordine attuale del codice
+BR_UnitFile             = File
+BR_UnitPrefix           = Prefisso
+BR_UnitGroup            = Gruppo
+BR_UnitBelong           = Collegamenti nel gruppo
+BR_UnitReason           = Motivo
+BR_UnitWhyBranch        = %1 collegamenti interni / %2 esterni
+BR_UnitOrgAff           = Affinità: %1 stesso file, %2 stessa sezione, %3 stesso prefisso
+BR_UnitWhyHelper        = Utilità condivisa (In:%1, Out:%2, chiamata da %3 rami)
+BR_UnitWhyDisp          = Dispatcher principale (In:%1, Out:%2 chiamate)
+BR_UnitWhyOrphan        = Unità non referenziata (orfana)
+BR_UnitCallers          = Ingressi
+BR_UnitCallees          = Uscite
+BR_UnitInternal         = Interno
+BR_UnitExternal         = Esterno
+BR_OrgMatch             = Accordo grafo/codice: %1%
+BR_SkipMainFiles        = Escludi file 'MainFile'
+BR_CatJugglers          = Giocolieri (Helper di alto livello)
+BR_CatBigIslands        = Grandi isole
+BR_CatInit              = Inizializzazione
+BR_CatPrivateHelpers    = Strumenti privati
+BR_CatMainCode          = Codice principale
+BR_CatOutOfScope        = Fuori ambito
+BR_UnitWhyOutOfScope    = Chiamata solo fuori ambito da: %1
+BR_UnitWhyOutOfScopeInd = Chiamata solo indirettamente tramite unità fuori ambito
+BR_CopyTree             = Copia albero
+BR_BizOutputs           = Uscite di dominio (escl. helper)
+BR_ExtCallers           = Chiamanti esterni
+BR_OutsideBranches      = fuori dai rami
+BR_SubBranches          = Sottorami
+BR_LinesOfCode          = Righe di codice
+BR_SyncIDE              = Sincronizza IDE
+BR_SyncPBB              = Sincronizza PBBrowser
+BR_LocatePBB            = Trova in PBBrowser
+BR_Copy                 = Copia
+BR_Locate               = Trova
+BR_OutOfProc            = Fuori procedura
+
+
+[CodeOrganizer]
+
+CO_Title                = Code Organizer — Riorganizzazione e Modularizzazione
+CO_Summary              = Base logica pura (0%): %1%  |  %2 passaggio(i) cumulativo(i)  |  %3 ramo(i) analizzato(i)  (%4 ms)
+CO_TabReorg             = Riorganizzazione (%1)
+CO_TabMod               = Modularizzazione (%1)
+CO_ColGain              = Guadagno
+CO_ColSuggestion        = Suggerimento
+CO_ColVolume            = Volume
+CO_ColBranch            = Ramo
+CO_ColIsolation         = Isolamento
+CO_ColTargets           = Obiettivi realistici
+CO_ColLeaks             = Perdite
+CO_ColPrivate           = Private
+CO_ColUI                = Interfaccia
+CO_BtnCopy              = Copia report
+CO_Yes                  = Sì
+CO_No                   = No
+CO_FilesCount           = %1 file
+CO_ActMoveTitle         = [Sposta] %1: %2 procedure (%3 -> %4)
+CO_ActExtractTitle      = [Estrai] %1 (%2 procedure, %3 file -> %4)
+CO_ActSectionTitle      = [Sezione ;- ] Isola %1 in %2 (%3 procedure)
+CO_ReorgLegend          = Piano passo dopo passo — Più le procedure che lavorano insieme sono raggruppate nello stesso posto, più il punteggio aumenta.
+CO_ActMoveDesc          = Riunire %1 procedure (%2 righe) del ramo '%3' da %4 verso %5.
+CO_ActExtractDesc       = Raggruppare l'intero ramo '%1' (%2 procedure, %3 righe) in un file dedicato (%4).
+CO_ActSectionDesc       = Delimitare il ramo '%1' (%2 procedure, %3 righe) con un separatore ';-' in %4.
+CO_StepLine             = Passaggio %1: %2
+CO_StepGain             = Guadagno cumulativo: +%1%  (punteggio globale dopo questo passaggio: %2%)
+CO_ProcsConcerned       = Procedure interessate:
+CO_FilesTouched         = File attualmente coinvolti (%1):
+CO_TargetApp            = App IPC
+CO_TargetThread         = Thread
+CO_TargetModule         = Modulo PB
+CO_TargetModuleDecouple = Modulo PB (da disaccoppiare)
+CO_ModLegend            = Legenda — Isolamento attuale: autonomia stimata (0 a 100). Perdite: variabili globali condivise con altri rami (da disaccoppiare). Private: globali usate solo qui (facili da incapsulare). Interfaccia: chiamate dirette a finestre/gadget.
+CO_ModHeader            = %1 (%2 procedure, %3 righe | Coesione interna: %4%)
+CO_ModTargetsLine       = Obiettivi realistici: %1  |  Isolamento attuale: %2/100
+CO_ModBoundaryLine      = Confine di controllo: %1 punto(i) di ingresso, %2 chiamata(e) in uscita
+CO_ModHasUI             = Accesso diretto all'interfaccia (finestre/gadget)
+CO_ModNoUI              = Indipendente dall'interfaccia
+CO_ModFiles             = File: %1
+CO_ModLeaksHdr          = Perdite — Variabili globali condivise da disaccoppiare (%1):
+CO_ModNoLeaks           = Perdite: Nessuna variabile globale condivisa con altri rami.
+CO_ModPrivHdr           = Variabili globali private da incapsulare (%1):
+CO_ModStructHdr         = Strutture condivise (%1):
+CO_ModEntryHdr          = Punti di ingresso (%1):
+CO_RepTitle             = === CODE ORGANIZER — REPORT DI ARCHITETTURA ===
+CO_RepMeta              = Corrispondenza logica pura (0%): %1% | Unità: %2 | Rami: %3 | Tempo: %4 ms
+CO_RepAxisA             = --- ASSE A: PIANO DI RIORGANIZZAZIONE CUMULATIVO (%1 PASSAGGI) ---
+CO_RepAxisB             = --- ASSE B: AUDIT DI MODULARIZZAZIONE E ISOLAMENTO DATI ---
+CO_RepModStats          = (Perdite:%1 Private:%2 Ingressi:%3 Uscite:%4)
+RD_Close                = Chiudi

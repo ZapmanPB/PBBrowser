@@ -62,9 +62,6 @@ Procedure PopulateModuleCaches()
   PushListPosition(ElementList())
   PushListPosition(PBB_CompilationSequence())
   PushListPosition(PBB_FileListing())
-  CompilerIf #PBBReport
-    Protected SavedOPDTokenLine$ = OPDTokenLine$
-  CompilerEndIf
   ;
   FIPS\ScanMode = #FIPSMode_Global
   While FindInWholeProjectSequences("usemodule,unusemodule", @FIPS, #CheckAll)
@@ -85,9 +82,6 @@ Procedure PopulateModuleCaches()
     FIPS\FIPSContinue = #True
   Wend
   ;
-  CompilerIf #PBBReport
-    OPDTokenLine$ = SavedOPDTokenLine$
-  CompilerEndIf
   PopListPosition(PBB_FileListing())
   PopListPosition(PBB_CompilationSequence())
   PopListPosition(ElementList())
@@ -116,13 +110,6 @@ Procedure   CheckIfDeclaredInPublicModule(ModuleName$, ElementPurifiedName$)
   ;
   ModuleName$          = LCase(ModuleName$)
   ElementPurifiedName$ = LCase(ElementPurifiedName$)
-  ;
-  CompilerIf #PBBReport
-    Protected SavedOPDTokenLine$ = OPDTokenLine$
-    If OPDMod & #OPDBuildOutExternalProcedureTiming
-      StartTimer(4, "CheckIfDeclaredInPublicModule")
-    EndIf
-  CompilerEndIf
   ;
   If ExplorationState = #ExplorationState_Completed And ListSize(ElementList())
     If FindMapElement(ElementMapIndex(), ElementPurifiedName$)
@@ -179,12 +166,6 @@ Procedure   CheckIfDeclaredInPublicModule(ModuleName$, ElementPurifiedName$)
     PopListPosition(PBB_CompilationSequence())
   EndIf
   ;
-  CompilerIf #PBBReport
-    OPDTokenLine$ = SavedOPDTokenLine$
-    If OPDMod & #OPDBuildOutExternalProcedureTiming
-      ReapTimer(4)
-    EndIf
-  CompilerEndIf
   ProcedureReturn IsPublic
 EndProcedure
 ;
@@ -238,12 +219,6 @@ Procedure.s CheckIfModuleIsUsed(ModuleName$, FileName$, PosInCode, ShadowedSymbo
     ProcedureReturn ""
   EndIf
   ;
-  CompilerIf #PBBReport
-    If OPDMod & #OPDBuildOutExternalProcedureTiming
-      StartTimer(5, "CheckIfModuleIsUsed")
-    EndIf
-  CompilerEndIf
-  ;
   If PBB_ModuleCacheState = 0
     PopulateModuleCaches()
   EndIf
@@ -285,11 +260,6 @@ Procedure.s CheckIfModuleIsUsed(ModuleName$, FileName$, PosInCode, ShadowedSymbo
     EndIf
   EndIf
   ;
-  CompilerIf #PBBReport
-    If OPDMod & #OPDBuildOutExternalProcedureTiming
-      ReapTimer(5)
-    EndIf
-  CompilerEndIf
   ProcedureReturn ResultModule$
 EndProcedure
 ;
@@ -550,12 +520,6 @@ Procedure   FindElementInList(ElementNameLCase$, TypeOfElement = 0, PosInCode = 
       If PosInCode <= 0 Or FindMapElement(PBNativeFunctions(), ElementList()\PurifiedName) = 0 Or
          IsPositionBefore(ElementList()\FileName, ElementList()\EndingPos, FileName$, PosInCode)
         FoundContainer = #True
-      Else
-        CompilerIf #PBBReport
-          If OPDMod & #OPDIndicatesUsageDetection
-            OPDReport("  --> This is a PB function and not a macro")
-          EndIf
-        CompilerEndIf
       EndIf
     Else
       ; Evaluate the primary element declaration first
@@ -768,10 +732,6 @@ Procedure.s ResolveStructureOrInterface(StructName$, *OutStartPos.Integer = 0, *
   EndIf
   StructName_LCase$ = LCase(StructName$)
   ;
-  CompilerIf #PBBReport
-    If OPDMod & #OPDBuildOutExternalProcedureTiming : StartTimer(3, "ResolveStructureOrInterface") : EndIf
-  CompilerEndIf
-  ;
   ; Fast-skip unqualified primitive types without traversing the project for scalar suffixes
   If ColonPos > 0 Or FindMapElement(PBBasicNativeTypes(), StructName_LCase$) = 0
     EnclosingModule$ = LCase(EnclosingModule$)
@@ -866,9 +826,6 @@ Procedure.s ResolveStructureOrInterface(StructName$, *OutStartPos.Integer = 0, *
     If *OutFile     : *OutFile\s     = ResolvedFile$  : EndIf
   EndIf
   ;
-  CompilerIf #PBBReport
-    If OPDMod & #OPDBuildOutExternalProcedureTiming : ReapTimer(3) : EndIf
-  CompilerEndIf
   ProcedureReturn ResolvedType$
 EndProcedure
 ;
@@ -887,11 +844,6 @@ Procedure.s GetFieldTypeFromStructure(StructureName$, FieldName$, ForceListMode 
   Protected *Char.Character
   ;
   If StructureName$ = "" Or FieldName$ = "" : ProcedureReturn "" : EndIf
-  CompilerIf #PBBReport
-    Protected SavedOPDTokenLine$ = OPDTokenLine$
-    If OPDMod & #OPDBuildOutExternalProcedureTiming : StartTimer(2, "GetFieldTypeFromStructure") : EndIf
-  CompilerEndIf
-  ;
   ; 1. Fast-path: extract explicit '.Type' or '.Mod::Type' qualification if embedded directly in FieldName$
   DotPos = FindString(FieldName$, ".")
   If DotPos
@@ -981,10 +933,6 @@ Procedure.s GetFieldTypeFromStructure(StructureName$, FieldName$, ForceListMode 
     EndIf
   EndIf
   ;
-  CompilerIf #PBBReport
-    OPDTokenLine$ = SavedOPDTokenLine$
-    If OPDMod & #OPDBuildOutExternalProcedureTiming : ReapTimer(2) : EndIf
-  CompilerEndIf
   ProcedureReturn TargetType$
 EndProcedure
 ;
@@ -1018,11 +966,6 @@ Procedure.s GetStructureOrInterfaceNameFromVariable(VarName$, MainParent$, FileN
     LastFileName$ = FileName$ : LastStartLimit = StartLimit : LastVarName$ = VarName$
     LastMainParent$ = MainParent$ : LastEnclosingMod$ = EnclosingModule$ : LastResult$ = ""
   EndIf
-  ;
-  CompilerIf #PBBReport
-    Protected SavedOPDTokenLine$ = OPDTokenLine$
-    If OPDMod & #OPDBuildOutExternalProcedureTiming : StartTimer(1, "GetStructureOrInterfaceNameFromVariable") : EndIf
-  CompilerEndIf
   ;
   Segments = CountString(VarName$, "\") + 1
   RootVar$ = Trim(StringField(VarName$, 1, "\"))
@@ -1142,10 +1085,6 @@ Procedure.s GetStructureOrInterfaceNameFromVariable(VarName$, MainParent$, FileN
     If ForceListMode = #False : LastResult$ = ResolvedEntity$ : EndIf
   EndIf
   ;
-  CompilerIf #PBBReport
-    OPDTokenLine$ = SavedOPDTokenLine$
-    If OPDMod & #OPDBuildOutExternalProcedureTiming : ReapTimer(1) : EndIf
-  CompilerEndIf
   ProcedureReturn ResolvedEntity$
 EndProcedure
 ;
@@ -1436,7 +1375,7 @@ Procedure.s EE_UnknownResolver(IdentifierName$, Arguments$ = "")
   ProcedureReturn Result$
 EndProcedure
 ;
-XIncludeFile "Zapman libraries\ExpressionEvaluator.pbi"
+XIncludeFile "../../../Zapman libraries/ExpressionEvaluator.pbi"
 ;
 Procedure.s EvalConstExpr(RawExpr$, FileName$ = "", PosInCode = 0, ModuleContainer = -1, Stage1Only = #False, IsCompilerGuard = #True)
   ;
@@ -1641,6 +1580,7 @@ Procedure.i ProcessCompilerDirectiveAtStatement(DirectiveLCase$, *TokenStartChar
   ;       skips dead branches (ignoring inner 'Macro ... EndMacro' blocks and stopping cleanly at '*LimitChar'),
   ;       and delegates DeadZones() span recording to StepCompilerDirective().
   ;
+  ; Variables déclarées mais non utilisées : Array ********* (PBBrowser comment)
   Protected *Char.Character = PeekI(*PtrToChar), *CurTokStart.Character = *TokenStartChar, *NextTokStart.Character
   Protected CurDirective$ = DirectiveLCase$, RawExpr$, NextTokLCase$
   Protected HasArg, IsActive, DeadStartPos, MacroDepth, FirstCharLow, TokStartPos
@@ -1719,7 +1659,6 @@ Procedure.i SliceTouchesGuardSymbol(*LowerSlice.String)
   Protected Tok$
   ;
   If *LowerSlice = 0 Or *LowerSlice\s = "" : ProcedureReturn #False : EndIf
-  CompilerIf #PBBReport : Protected SavedOPDTokenLine$ = OPDTokenLine$ : CompilerEndIf
   *Char = @*LowerSlice\s
   While *Char\c <> 0 And Found = #False
     If IsStringOrCharLiteralStart(*Char) : ExtractOrSkipNextString(@*Char, *Char\c, #True)
@@ -1732,7 +1671,6 @@ Procedure.i SliceTouchesGuardSymbol(*LowerSlice.String)
     Else : GoNextChar(*Char)
     EndIf
   Wend
-  CompilerIf #PBBReport : OPDTokenLine$ = SavedOPDTokenLine$ : CompilerEndIf
   ProcedureReturn Found
 EndProcedure
 ;
@@ -1959,6 +1897,45 @@ Procedure.s CompleteListOfFiles(FileName$, ParentFileName$ = "", PosInParent = -
   ProcedureReturn ErrorWhileReadingFile$
 EndProcedure
 ;
+Procedure.s PBB_FindSiblingProjectForFile(FileName$)
+  ;
+  ; Role: Searches the folder of a standalone '.pb'/'.pbi' file (without 'UseMainFile') for a sibling '.pbp'
+  ;       referencing that filename via a fast FindString check, and asks the user whether to open the whole project.
+  ;
+  Static NewMap DeclinedPbpPrompt.i()
+  Protected *FileBuf.String
+  Protected Dir$, BaseLow$, PbpPath$, PbpTxt$, Prompt$, Key$ = LCase(FileName$)
+  Protected DirID
+  ;
+  If FindMapElement(DeclinedPbpPrompt(), Key$) : ProcedureReturn "" : EndIf
+  *FileBuf = GetPointedCodeFromFile(FileName$, #False)
+  If *FileBuf = 0 Or *FileBuf\s = "" : ProcedureReturn "" : EndIf
+  If FindString(*FileBuf\s, #CR$ + "; UseMainFile = ") > 0 : ProcedureReturn "" : EndIf
+  ;
+  Dir$     = GetPathPart(FileName$)
+  BaseLow$ = LCase(GetFilePart(FileName$))
+  DirID    = ExamineDirectory(#PB_Any, Dir$, "*.pbp")
+  If DirID = 0 : ProcedureReturn "" : EndIf
+  While NextDirectoryEntry(DirID)
+    If DirectoryEntryType(DirID) = #PB_DirectoryEntry_File
+      PbpPath$ = Dir$ + DirectoryEntryName(DirID)
+      PbpTxt$  = FileToText(PbpPath$)
+      If PbpTxt$ <> "" And FindString(LCase(PbpTxt$), BaseLow$) > 0
+        FinishDirectory(DirID)
+        Prompt$ = ReplaceString(GetTextFromCatalogPB("SiblingPbpPrompt"), "%file%", GetFilePart(FileName$))
+        Prompt$ = ReplaceString(Prompt$, "%project%", GetFilePart(PbpPath$))
+        If AlertInPBBWindow(Prompt$, GetTextFromCatalogPB("SiblingPbpTitle"), 1, 0, 1, 0, "", #AW_YesOrNo_YesByDefault) = #PB_MessageRequester_Yes
+          ProcedureReturn PbpPath$
+        EndIf
+        DeclinedPbpPrompt(Key$) = #True
+        ProcedureReturn ""
+      EndIf
+    EndIf
+  Wend
+  FinishDirectory(DirID)
+  ProcedureReturn ""
+EndProcedure
+;
 Procedure.s SetListOfFiles(FileName$, PriorityMode = #WorkInBackGround, *HasChanged.Integer = #Null)
   ;
   ; Role: Determines the dependency tree of source files (.pb, .pbi) and binary assets
@@ -1971,6 +1948,14 @@ Procedure.s SetListOfFiles(FileName$, PriorityMode = #WorkInBackGround, *HasChan
   Protected OriginalFileName$, TargetFileName$, ResolvedMainFile$, FName$, ProjectFiles$, ProjectDescr$
   Protected p, pf, PosInFileList, OriginalInTree
   Protected NewMap PreviouslyActive.i()
+  ;
+  If FileName$ <> ""
+    Ext$ = LCase(GetExtensionPart(FileName$))
+    If FileSize(FileName$) = -2 Or (Ext$ <> "pb" And Ext$ <> "pbi" And Ext$ <> "pbp")
+      If *HasChanged : *HasChanged\i = #False : EndIf
+      ProcedureReturn PrevMainFile$
+    EndIf
+  EndIf
   ;
   PBBCurrentProject$ = ""
   ClearMap(PBB_CompilerGuardSymbols())
@@ -1995,8 +1980,9 @@ Procedure.s SetListOfFiles(FileName$, PriorityMode = #WorkInBackGround, *HasChan
     PBB_BinaryFileListing()\PosInParent    = -1
   Next
   ;
-  If FileName$
-    Ext$ = LCase(GetExtensionPart(FileName$))
+  If FileSize(FileName$) < 0
+    FileName$ = ""
+  Else
     If Ext$ = "pb" Or Ext$ = "pbi"
       ; Check whether the opened source file belongs to an active project open in the PB IDE
       PBBCurrentProject$ = GetPBOpenProject(PureBasicProgAddr$)
@@ -2025,7 +2011,7 @@ Procedure.s SetListOfFiles(FileName$, PriorityMode = #WorkInBackGround, *HasChan
       HighestParent$     = ""
       ;
       ; Identify the main target file declared in the project configuration BEFORE running CompleteListOfFiles()
-      ProjectDescr$ = FileToText(FileName$)
+      ProjectDescr$ = FileToText(FileName$, -1, 1)
       p = FindString(ProjectDescr$, "<section name=" + #DOUBLEQUOTE$ + "targets")
       If p
         p = FindString(ProjectDescr$, "<inputfile value=" + #DOUBLEQUOTE$, p)
@@ -2054,8 +2040,19 @@ Procedure.s SetListOfFiles(FileName$, PriorityMode = #WorkInBackGround, *HasChan
         FName$ = StringField(ProjectFiles$, PosInFileList, #CR$)
         Ext$   = LCase(GetExtensionPart(FName$))
         If Ext$ = "pb" Or Ext$ = "pbi"
-          RegisterFileInListing(PBB_FileListing(), FName$, PBBCurrentProject$, -1, #True)
-        ElseIf FName$ <> ""
+          If FileSize(FName$) >= 1
+            RegisterFileInListing(PBB_FileListing(), FName$, PBBCurrentProject$, -1, #True)
+            If PBB_FileListing()\FileLastMod = 0
+              If ReadCodeFromFile(FName$, PBB_FileListing()\FileContentInList)
+                PBB_FileListing()\FileLastMod              = GetFileDate(FName$, #PB_Date_Modified)
+                PBB_FileListing()\FileLCaseContentInList\s = LCase(PBB_FileListing()\FileContentInList\s)
+                EraseObsoleteElementsContents(FName$)
+              Else
+                DeleteElement(PBB_FileListing())
+              EndIf
+            EndIf
+          EndIf
+        ElseIf FName$ <> "" And FileSize(FName$) >= 1
           RegisterFileInListing(PBB_BinaryFileListing(), FName$, PBBCurrentProject$, -1, #True)
         EndIf
       Until FName$ = ""
@@ -2103,6 +2100,18 @@ Procedure.s SetListOfFiles(FileName$, PriorityMode = #WorkInBackGround, *HasChan
       Next
       If OriginalInTree = #False
         ErrorWhileReadingFile$ = CompleteListOfFiles(OriginalFileName$, "", -1, PriorityMode, ErrorWhileReadingFile$)
+      EndIf
+      ;
+      ; Only offer a sibling .pbp project when single-file analysis yielded no other active file:
+      PosInFileList = 0
+      ForEach PBB_FileListing()
+        If PBB_FileListing()\IsActiveInTree : PosInFileList + 1 : EndIf
+      Next
+      If PosInFileList <= 1 And LCase(TargetFileName$) = LCase(OriginalFileName$)
+        FName$ = PBB_FindSiblingProjectForFile(OriginalFileName$)
+        If FName$ <> ""
+          ProcedureReturn SetListOfFiles(FName$, PriorityMode, *HasChanged)
+        EndIf
       EndIf
       ;
       FileName$     = TargetFileName$
@@ -2197,12 +2206,6 @@ Procedure CheckAndMarkTokenUsage(*StringStartingAdr, *PtrToChar, FileName$, Toke
   If MacroProcID = 0 : MacroProcID = -1 : EndIf
   If TokenLCase$ = "" Or *PtrToChar = 0 : ProcedureReturn 0 : EndIf
   ;
-  CompilerIf #PBBReport
-    If OPDMod & #OPDIndicatesUsageDetection
-      OPDReport("• Examining " + TokenLCase$ + " for usage")
-    EndIf
-  CompilerEndIf
-  ;
   *Char     = PeekI(*PtrToChar)
   PosInCode = CharToPos(*Char)
   ;
@@ -2230,14 +2233,8 @@ Procedure CheckAndMarkTokenUsage(*StringStartingAdr, *PtrToChar, FileName$, Toke
   ; Retrieve candidates from map index and shield formal parameters on unqualified tokens:
   If *PreloadedCandidateIDs = 0 Or *PreloadedCandidateIDs\s = ""
     If FindMapElement(ElementMapIndex(), BareTokenLCase$) = 0
-      CompilerIf #PBBReport
-        If OPDMod & #OPDIndicatesUsageDetection : OPDReport("  --> Not an existing element") : EndIf
-      CompilerEndIf
       ProcedureReturn 0
     ElseIf TargetType = 0 And ColonPos = 0 And IsParam(BareTokenLCase$, MacroProcParams$, #False)
-      CompilerIf #PBBReport
-        If OPDMod & #OPDIndicatesUsageDetection : OPDReport("  --> Argument. Not a real element") : EndIf
-      CompilerEndIf
       ProcedureReturn 0
     EndIf
     LocalCandidateIDs\s    = ElementMapIndex()
@@ -2256,35 +2253,12 @@ Procedure CheckAndMarkTokenUsage(*StringStartingAdr, *PtrToChar, FileName$, Toke
      ColonPos = 0 And IsParam(BareTokenLCase$, MacroProcParams$, #False)
     ; In SizeOf()/TypeOf(), a homonymous Structure/Interface takes precedence over a parameter,
     ; whereas a variable fallback remains shielded when shadowed by a formal parameter:
-    CompilerIf #PBBReport
-      If OPDMod & #OPDIndicatesUsageDetection : OPDReport("  --> Argument. Not a real element") : EndIf
-    CompilerEndIf
     ProcedureReturn 0
   EndIf
   ;
   If IsUsed > 0
     RegisterElementUsage(OwnerID, IsUsed, FileName$, PosInCode)
   EndIf
-  ;
-  CompilerIf #PBBReport
-    If OPDMod & #OPDIndicatesUsageDetection
-      If IsUsed > 0
-        OPDReport("  --> Used")
-      Else
-        OPDReport("  --> X Unused X")
-        PushListPosition(ElementList())
-        Protected IDIndex, IDStr$
-        Repeat
-          IDIndex + 1
-          IDStr$ = StringField(*PreloadedCandidateIDs\s, IDIndex, ",")
-          If IDStr$ = "" : Break : EndIf
-          SelectPBBElement(Val(IDStr$))
-          OPDReport("      Closest existing element: " + ElementList()\Name + " " + ElementList()\VariableSpecie)
-        ForEver
-        PopListPosition(ElementList())
-      EndIf
-    EndIf
-  CompilerEndIf
   ;
   ProcedureReturn IsUsed
 EndProcedure
@@ -2466,16 +2440,6 @@ Macro GetNextToken(ParsingMode)
   ElseIf ParsingState = #Parsing_EndOfLine
     ; Finalize the previous logical statement when not inside a multi-line continuation
     If LineToBeContinued = #False
-      CompilerIf #PBBReport And ParsingMode = #ParsingMode_OnePass
-        If OPDTokenLine$ And (OPDMod & #OPDFollowsTokens)
-          If (ProcEndingPos Or MacroEndingPos Or BlockEndingPos) And
-             EndingPos <> ProcEndingPos And EndingPos <> MacroEndingPos And EndingPos <> BlockEndingPos
-            OPDTokenLine$ = "   " + OPDTokenLine$
-          EndIf
-          OPDReport(OPDTokenLine$)
-          OPDTokenLine$ = ""
-        EndIf
-      CompilerEndIf
       ;
       CompilerIf ParsingMode = #ParsingMode_OnePass
         ActiveParams$ = #TAB$
@@ -2578,11 +2542,6 @@ Macro GetNextToken(ParsingMode)
               VariableSpecie$              = ""
               FieldOrVariableSubSpecie$    = ""
               NextTokenIsPotentialVariable = #False
-              CompilerIf #PBBReport And ParsingMode = #ParsingMode_OnePass
-                If OPDTokenLine$ And (OPDMod & #OPDFollowsTokens) And (OPDMod & #OPDFollowsSeparators) = 0
-                  OPDTokenLine$ + ")"
-                EndIf
-              CompilerEndIf
             EndIf
           EndIf
           SkipToken
@@ -2657,11 +2616,6 @@ Macro GetNextToken(ParsingMode)
                 IsStartOfStatement = #False
                 IsQualified        = #True
                 *Char              = *TempChar
-                CompilerIf #PBBReport
-                  If OPDMod & #OPDFollowsSeparators
-                    OPDTokenLine$ + "::"
-                  EndIf
-                CompilerEndIf
                 If IsValidIdentifierStart(FirstChar)
                   LastToken$ = Token$ + "::"
                 Else
@@ -3027,16 +2981,6 @@ Procedure   AddPBBElementFromDeclaration(FileName$, TypeOfElement, ElementName$,
   If ElementList()\Continued <> "" And FindString(ElementList()\Continued, #CR$, FindString(ElementList()\Continued, #CR$) + 1)
     CED_SortBasedOnPositions()
   EndIf
-  CompilerIf #PBBReport
-    If OPDMod & #OPDElementCreation
-      If Found = #False
-        OPDReport("--> Creation of " + PBBTypeNames$(TypeOfElement) + " " + StringField(ElementList()\Name, 1, ")") +
-                  ReplaceString(Trim(ElementList()\Parameters, #TAB$), #TAB$, ", ") + ")")
-      ElseIf Refresh
-        OPDReport("--> Update of " + PBBTypeNames$(TypeOfElement) + " " + ElementList()\Name)
-      EndIf
-    EndIf
-  CompilerEndIf
 EndProcedure
 ;
 Procedure.s ComputeConstantValue(Declaration$, ModuleContainer = -1, FileName$ = "", PosInCode = 0)
@@ -3115,6 +3059,32 @@ Procedure   UsagePropagation()
   Wend
 EndProcedure
 ;
+Procedure UnlinkElementLineageList(FixedID, RelList$, UnlinkFromParents)
+  ;
+  ; Role: Walks a '/'-delimited FixedID list and removes 'FixedID' from each peer's
+  ;       opposite lineage field (UsageParents when unlinking children, UsageChildren when unlinking parents).
+  ;
+  Protected RelPos = 1, RelID$
+  Protected *RelElem.Elements
+  ;
+  If RelList$ = "" : ProcedureReturn : EndIf
+  Repeat
+    RelPos + 1
+    RelID$ = StringField(RelList$, RelPos, "/")
+    If RelID$ = "" : Break : EndIf
+    If RelID$ <> "-1"
+      *RelElem = ElementFixedIndexes(Val(RelID$))
+      If *RelElem
+        If UnlinkFromParents
+          *RelElem\UsageParents = RemoveIndexFromList(FixedID, *RelElem\UsageParents)
+        Else
+          *RelElem\UsageChildren = RemoveIndexFromList(FixedID, *RelElem\UsageChildren)
+        EndIf
+      EndIf
+    EndIf
+  ForEver
+EndProcedure
+;
 Procedure   ResetOneElementLineage(IncludingParents = #False)
   ;
   ; Role: Prepares an update of an element's lineage (IncludingParents = #False)
@@ -3122,24 +3092,12 @@ Procedure   ResetOneElementLineage(IncludingParents = #False)
   ;
   Protected FixedID       = ElementList()\FixedID
   Protected ContainerTag$ = #TAB$ + Str(FixedID) + #TAB$
-  Protected RelList$, RelID$
-  Protected RelPos, CEDModified
-  Protected *RelElem.Elements
+  Protected CEDModified
   Protected NewList CEDList.CED_Structure()
   ;
   ; 1. Notify all children: remove this element from their UsageParents field
-  RelList$ = ElementList()\UsageChildren
-  If RelList$ <> ""
-    RelPos = 1
-    Repeat
-      RelPos + 1
-      RelID$= StringField(RelList$, RelPos, "/")
-      If RelID$ = "" : Break : EndIf
-      *RelElem = ElementFixedIndexes(Val(RelID$))
-      If *RelElem
-        *RelElem\UsageParents = RemoveIndexFromList(FixedID, *RelElem\UsageParents)
-      EndIf
-    ForEver
+  If ElementList()\UsageChildren <> ""
+    UnlinkElementLineageList(FixedID, ElementList()\UsageChildren, #True)
     ElementList()\UsageChildren = ""
   EndIf
   ;
@@ -3165,23 +3123,9 @@ Procedure   ResetOneElementLineage(IncludingParents = #False)
   EndIf
   ;
   ; 3. Notify all parents (only when completely deleting the element)
-  If IncludingParents
-    RelList$ = ElementList()\UsageParents
-    If RelList$ <> ""
-      RelPos = 1
-      Repeat
-        RelPos + 1
-        RelID$= StringField(RelList$, RelPos, "/")
-        If RelID$ = "" : Break : EndIf
-        If RelID$ <> "-1"
-          *RelElem = ElementFixedIndexes(Val(RelID$))
-          If *RelElem
-            *RelElem\UsageChildren = RemoveIndexFromList(FixedID, *RelElem\UsageChildren)
-          EndIf
-        EndIf
-      ForEver
-      ElementList()\UsageParents = ""
-    EndIf
+  If IncludingParents And ElementList()\UsageParents <> ""
+    UnlinkElementLineageList(FixedID, ElementList()\UsageParents, #False)
+    ElementList()\UsageParents = ""
   EndIf
   ;
   ProcedureReturn #True
@@ -3343,6 +3287,7 @@ Procedure   FlushHeaderDeferredTokens(List HeaderDeferredTokens.HeaderDeferredTo
   ; Structure 'Align #Const', Enumeration bounds, and '#Const = ...' expressions) directly to
   ; 'ActiveContainer' while evaluating lexical visibility within 'ScopeContainer', then clears HeaderDeferredTokens().
   ;
+  ; Variables déclarées mais non utilisées : List ********* (PBBrowser comment)
   Protected *TokPosChar.Character
   Protected MatchedElementID
   ;
@@ -3415,7 +3360,8 @@ Procedure OnePassSetElements_SegmentExam(FileName$, PriorityMode = #WorkInBackGr
   Protected NewList HeaderDeferredTokens.HeaderDeferredToken()                ; Stores header '.Type', 'Extends', and default-value
                                                                               ;   tokens until the owning element FixedID exists
   Protected *SearchString.String           = GetPointedCodeFromFile(FileName$, #False)  ; Pre-filtered code buffers (stripped of #LF and #TAB)
-  Protected *SearchString_LCase            = GetPointedCodeFromFile(FileName$, #True)
+  Protected *SearchString_LCase = GetPointedCodeFromFile(FileName$, #True)
+  Protected DataSectionLabelID = -1
   Protected ReturnTypeToken$, BareTokenLCase$, WithVar$, MatchedElementID,
             UsageDotType$, UsageParentheses, UsageTargetType, ActiveContainer,
             InElementMap, CandidateIDs.String, EndExpression$, HeaderParams$
@@ -3489,23 +3435,6 @@ Procedure OnePassSetElements_SegmentExam(FileName$, PriorityMode = #WorkInBackGr
   IsStartOfStatement      = #True
   ;
   ResetParsingModeFlags
-  ;
-  CompilerIf #PBBReport
-    If OPDMod & #OPDIndicatesFile
-      OPDReport("----------------------------------------------------------------------------------")
-      OPDReport("Analyzing " + GetFilePart(FileName$) + "  -  *Limits = " + Str(*Limits))
-      If *Limits
-        OPDReport("    *Limits\x : from line " + Str(GetNoLineFromStrAndPos(*SearchString, *Limits\x)) +
-                  "  to line " + Str(GetNoLineFromStrAndPos(*SearchString, *Limits\y)))
-        Protected sp = *Limits\x
-      Else
-        sp = 1
-      EndIf
-      Protected t = FindString(*SearchString\s, #CR$, sp)
-      OPDReport("    First line = " + Mid(*SearchString\s, sp, t - sp))
-      OPDReport("----------------------------------------------------------------------------------")
-    EndIf
-  CompilerEndIf
   ;}
   ;
   ; --------------------------------------------------------------------
@@ -3516,12 +3445,6 @@ Procedure OnePassSetElements_SegmentExam(FileName$, PriorityMode = #WorkInBackGr
     GetNextToken(#ParsingMode_OnePass)
     ;
     If ParsingState = #Parsing_NewToken
-      ;
-      CompilerIf #PBBReport
-        If OPDMod & #OPDOnePassTiming
-          StartTimer(3, "Elements recognition")
-        EndIf
-      CompilerEndIf
       ;
       ; ------------- Conditional compilation directives (CompilerIf / CompilerSelect) -------------
       If IsStartOfStatement And Left(TokenLCase$, 8) = "compiler"
@@ -3538,11 +3461,6 @@ Procedure OnePassSetElements_SegmentExam(FileName$, PriorityMode = #WorkInBackGr
                                                Bool(ExplorationState <> #ExplorationState_Completed), #True, IDEOptionsCharPos)
           EvalContext\ProcedureName = ""
           EvalContext\InMacroDef    = #False
-          CompilerIf #PBBReport
-            If OPDMod & #OPDOnePassTiming
-              ReapTimer(3)
-            EndIf
-          CompilerEndIf
           Continue
         EndIf
         EvalContext\ProcedureName = ""
@@ -3656,6 +3574,7 @@ Procedure OnePassSetElements_SegmentExam(FileName$, PriorityMode = #WorkInBackGr
             Continue
           EndIf
           ReturnTypeToken$ = ""
+          If FieldOrVariableSubSpecie$ = "" : Continue : EndIf
           ;
         EndIf
         ;}
@@ -3668,6 +3587,12 @@ Procedure OnePassSetElements_SegmentExam(FileName$, PriorityMode = #WorkInBackGr
             Continue
           ElseIf TokenLCase$ = "endwith"
             WithVar$ = ""
+            Continue
+          ElseIf TokenLCase$ = "datasection"
+            DataSectionLabelID = 0
+            Continue
+          ElseIf TokenLCase$ = "enddatasection"
+            DataSectionLabelID = -1
             Continue
           EndIf
           ;
@@ -3735,11 +3660,6 @@ Procedure OnePassSetElements_SegmentExam(FileName$, PriorityMode = #WorkInBackGr
               ActiveParams$        = #TAB$
               IsInsideDefinition   = #True
               IsInsideDefaultValue = #False
-              CompilerIf #PBBReport
-                If OPDTokenLine$ And (OPDMod & #OPDFollowsTokens) And (OPDMod & #OPDFollowsSeparators) = 0
-                  OPDTokenLine$ + " ("
-                EndIf
-              CompilerEndIf
             EndIf
             ;
             Continue
@@ -3748,13 +3668,6 @@ Procedure OnePassSetElements_SegmentExam(FileName$, PriorityMode = #WorkInBackGr
         EndIf ; If IsStartOfStatement = #True And TypeOfElement = #PBBNotAnElement
         ;
       EndIf ; ElseIf OpenParentheses = 0
-      ;
-      CompilerIf #PBBReport
-        If OPDMod & #OPDOnePassTiming
-          ReapTimer(3)
-          StartTimer(4, "Elements Usage")
-        EndIf
-      CompilerEndIf
       ;
       ; ------------------------------ Element usage -----------------------------
       ;{
@@ -3830,13 +3743,7 @@ Procedure OnePassSetElements_SegmentExam(FileName$, PriorityMode = #WorkInBackGr
               ; Perform a single non-destructive lookahead for optional '.Type' and '(' suffixes
               UsageDotType$ = ""
               If UsageTargetType = 0 And *TempChar\c = '.' And Right(BareTokenLCase$, 1) <> "$"
-                CompilerIf #PBBReport
-                  Protected mOPDTokenLine$ = OPDTokenLine$
-                CompilerEndIf
                 UsageDotType$ = LCase(ExtractOptionalDotType(*StringStartingAdr, @*TempChar))
-                CompilerIf #PBBReport
-                  OPDTokenLine$ = mOPDTokenLine$
-                CompilerEndIf
                 SkipSpaces(*TempChar)
                 If *TempChar\c = '('
                   UsageParentheses = 1
@@ -3867,11 +3774,12 @@ Procedure OnePassSetElements_SegmentExam(FileName$, PriorityMode = #WorkInBackGr
                     ActiveContainer = ProcContainer
                   EndIf
                   ;
-                  If InElementMap
+                  If InElementMap And DataSectionLabelID <> 0
                     MatchedElementID = CheckAndMarkTokenUsage(*StringStartingAdr, @*TokenPosChar, FileName$, TokenLCase$,
                                                               ActiveEndingPos, ActiveContainer, HeaderParams$,
                                                               UsageTargetType, WithVar$, ModuleContainer,
-                                                              UsageParentheses, UsageDotType$, @CandidateIDs)
+                                                              UsageParentheses, UsageDotType$, @CandidateIDs,
+                                                              Bool(DataSectionLabelID > 0) * DataSectionLabelID)
                   EndIf
                   ;
                   If MatchedElementID = 0 And UsageTargetType = #PBBLabel
@@ -3889,33 +3797,15 @@ Procedure OnePassSetElements_SegmentExam(FileName$, PriorityMode = #WorkInBackGr
           EndIf
         EndIf
       EndIf
-      ;
-      CompilerIf #PBBReport
-        If OPDMod & #OPDOnePassTiming
-          ReapTimer(4)
-        EndIf
-      CompilerEndIf
       ;}
       ;
     ElseIf ParsingState = #Parsing_EndOfLine
-      ;
-      CompilerIf #PBBReport
-        If OPDMod & #OPDOnePassTiming
-          StartTimer(2, "Elements creation")
-        EndIf
-      CompilerEndIf
       ;
       If LineToBeContinued = #False
         ; Statement ended, check whether we exited any active Macro, Procedure, Structure, or Module scopes independently
         If MacroEndingPos And CharToPos(*Char) >= MacroEndingPos
           If MacroContainer And SelectPBBElement(MacroContainer)
             ElementList()\MacroTokens = CurrentMacroTokens\s
-            CompilerIf #PBBReport
-              If OPDMod & #OPDElementCreation
-                OPDReport("--> MacroToken for " + ElementList()\Name + " : " +
-                          ReplaceString(ReplaceString(CurrentMacroTokens\s, #TAB$, ", "), #CR$, " / "))
-              EndIf
-            CompilerEndIf
           EndIf
           *FileEntry\OnePassCDepth = MacroStartCDepth
           MacroStartCDepth     = 0
@@ -3988,6 +3878,9 @@ Procedure OnePassSetElements_SegmentExam(FileName$, PriorityMode = #WorkInBackGr
                                            StartingCodeLinePos, EndingPos, Declaration$, CommentStr\s,
                                            VariableSpecie$, FieldOrVariableSubSpecie$, HasParentheses,
                                            TempPos, ActiveParams$, ModuleContainer, IsDeclareModule)
+              If TypeOfElement = #PBBLabel And DataSectionLabelID >= 0
+                DataSectionLabelID = ElementList()\FixedID
+              EndIf
               ActiveContainer = ElementList()\FixedID
               HeaderParams$   = ActiveParams$
               If MacroContainer
@@ -4056,12 +3949,6 @@ Procedure OnePassSetElements_SegmentExam(FileName$, PriorityMode = #WorkInBackGr
         ClearList(HeaderDeferredTokens())
       EndIf ; If TypeOfElement And TypeOfElement <> #PBBNotAnElement
       ;
-      CompilerIf #PBBReport
-        If OPDMod & #OPDOnePassTiming
-          ReapTimer(2)
-        EndIf
-      CompilerEndIf
-      ;
     Else ; #Parsing_EndOfFile
       Break
     EndIf
@@ -4074,11 +3961,6 @@ Procedure OnePassSetElements_SegmentExam(FileName$, PriorityMode = #WorkInBackGr
     ; Replay any forward label references ('?Label', 'Goto', 'Gosub', 'Restore') whose target
     ; label was declared further down in the same file during this single-pass scan:
     If ListSize(PendingLabels()) > 0
-      CompilerIf #PBBReport
-        If OPDMod & #OPDOnePassTiming
-          StartTimer(4, "Elements Usage")
-        EndIf
-      CompilerEndIf
       ForEach PendingLabels()
         *TokenPosChar = PendingLabels()\TokenPosChar
         CheckAndMarkTokenUsage(*StringStartingAdr, @*TokenPosChar, FileName$,
@@ -4086,11 +3968,6 @@ Procedure OnePassSetElements_SegmentExam(FileName$, PriorityMode = #WorkInBackGr
                                #PBBLabel, "", PendingLabels()\ModuleContainer, -1)
       Next
       ClearList(PendingLabels())
-      CompilerIf #PBBReport
-        If OPDMod & #OPDOnePassTiming
-          ReapTimer(4)
-        EndIf
-      CompilerEndIf
     EndIf
     ;
     If ExplorationState <> #ExplorationState_Completed
@@ -4125,13 +4002,6 @@ Procedure OnePassSetElements(PriorityMode = #WorkInBackGround, OneFileOnly$ = ""
     MustInitialize   = #True
     ExplorationStep  = 0
     ExplorationState = #ExplorationState_Pending
-    CompilerIf #PBBReport
-      If OPDMod & #OPDOnePassTiming
-        OPDReport("************* Reset OnePass ****************")
-        InitAllTimers()
-        StartTimer(1, "Global OnePass")
-      EndIf
-    CompilerEndIf
     ProcedureReturn ExplorationState
   EndIf
   ;
@@ -4246,13 +4116,6 @@ Procedure OnePassSetElements(PriorityMode = #WorkInBackGround, OneFileOnly$ = ""
   ;
   ExplorationState = #ExplorationState_Completed
   ;
-  CompilerIf #PBBReport
-    If OPDMod & #OPDOnePassTiming
-      ReapTimer(1)
-      DebugAllTimers()
-    EndIf
-  CompilerEndIf
-  ;
   ProcedureReturn ExplorationState
 EndProcedure
 ;
@@ -4298,313 +4161,380 @@ Procedure.s AddDependentConstantsToUpdateList(UsageParents$, MustBeUpdated$)
   ProcedureReturn MustBeUpdated$
 EndProcedure
 ;
-Macro DeleteOneElementForPartialUpdate()
-  ;
-  ; Role: Invalidates or demotes the current element during a partial code update without
-  ; destroying its FixedID or incoming UsageParents from other unmodified procedures.
-  ; - If a secondary declaration in '\Continued' exists outside [OldZoneStart, OldZoneEnd],
-  ;   promotes it to become the main declaration and schedules it for re-examination.
-  ; - If the element is a constant, schedules any dependent constants or enumerations in MustBeUpdated$.
-  ; - Otherwise, marks the element as pending refresh (StartingPos = 0, EndingPos = $7FFFFFFF)
-  ;   so AddPBBElementFromDeclaration() can update it in place if it still exists in the modified code,
-  ;   or OnePassSetElements() can purge it afterward if it was genuinely deleted.
-  ;
-  CEDIsModified = #False
-  ;
-  If ElementList()\Type = #PBBConstant And ElementList()\UsageParents <> ""
-    MustBeUpdated$ = AddDependentConstantsToUpdateList(ElementList()\UsageParents, MustBeUpdated$)
-  EndIf
-  ;
-  If ElementList()\Continued
-    CED_StringToList(ElementList()\Continued, CEDList())
-    ForEach CEDList()
-      If CEDList()\Filename <> FileName$ Or CEDList()\EndingPos < OldZoneStart Or CEDList()\StartingPos > OldZoneEnd
-        ; Promote surviving declaration outside the modified zone and schedule it for re-examination
-        MustBeUpdated$ = AddIndexToList(ElementList()\FixedID, MustBeUpdated$)
-        CED_ToMainDeclaration(CEDList())
-        CEDIsModified = #True
-        Break
-      EndIf
-    Next
-  EndIf
-  ;
-  ; Reset outgoing child links (UsageChildren) while preserving incoming UsageParents
-  ResetOneElementLineage(#False)
-  ;
-  If CEDIsModified
-    ElementList()\Continued = CED_ListToString(CEDList())
-  Else
-    ; Invalidate coordinates in place so AddPBBElementFromDeclaration() reuses this FixedID if re-encountered
-    If ElementList()\Parameters <> ""
-      RemoveParametersFromMapIndex(ElementList()\Parameters, ElementList()\FixedID)
-      ElementList()\Parameters = ""
-    EndIf
-    ElementList()\StartingPos = 0
-    ElementList()\EndingPos   = $7FFFFFFF
-  EndIf
-  ;
-EndMacro
-;
 ; Macros to eliminate redundant boundary checks and re-parsing sequence calls
-;
-Macro IsOutsideModifiedZone(mFileName, mStart, mEnd)
-  ;
-  ; Role: Evaluates whether a code element resides outside the bounds of the modified zone.
-  ;
-  Bool(mStart > 0 And (mFileName <> FileName$ Or BoundariesVersusLimits(mStart, mEnd, OldZoneStart, NewZoneEnd) <> #InsideLimits))
-EndMacro
-;
-Macro ReParseElementIfOutside(mFileName, mStart, mEnd, mRestoreID)
-  ;
-  ; Role: Triggers a localized re-analysis of elements located outside the active edit range.
-  ;
-  If IsOutsideModifiedZone(mFileName, mStart, mEnd)
-    Limits\x = mStart
-    Limits\y = mEnd
-    OnePassSetElements_SegmentExam(mFileName, #FinishCompletionNow, ElapsedMilliseconds(), @Limits)
-    If mRestoreID : SelectPBBElement(mRestoreID) : EndIf
-  EndIf
-EndMacro
 ;
 ; ----------------------------------------------------------------------------------
 ;                  ---- Master partial updates procedures ----
 ; ----------------------------------------------------------------------------------
 ;
-Procedure PartialUpdateOfCode(*OldContent.String, *NewContent.String, FileName$)
+Procedure PartialUpdate_ReParseIfOutside(FileName$, OldZoneStart, NewZoneEnd, ElemFile$, ElemStart, ElemEnd, RestoreID, ResetLineage = #False)
   ;
-  ; Role: Isolates the modified section between '*OldContent' and '*NewContent' in 'FileName$',
-  ; computes the exact encompassing element envelope in '*OldContent' coordinates, shifts downstream
-  ; positions by 'POffset', invalidates affected elements in place (preserving FixedID and UsageParents),
-  ; and re-parses only the affected code range.
+  ; Role: Re-parses a single element slice when it resides outside the active modified zone
+  ;       [OldZoneStart, NewZoneEnd] of 'FileName$', optionally clearing outgoing lineage first
+  ;       and restoring ElementList() onto 'RestoreID' afterward.
   ;
-  ; Variables to determine which part of the code has been modified:
-  Protected ModStartPos, EndExamOld, EndExamNew, MatchingEndChars
-  Protected ModOldEndPos, ModNewEndPos, OldZoneStart, OldZoneEnd, NewZoneEnd
-  Protected *OldPtr.Character, *Char.Character
-  Protected CharSize = SizeOf(Character)
+  Protected Limits.Point
   ;
-  Shared PBB_CompilationSequence(), PBB_FileListing(), PBB_BinaryFileListing()
+  If ElemStart > 0 And (ElemFile$ <> FileName$ Or BoundariesVersusLimits(ElemStart, ElemEnd, OldZoneStart, NewZoneEnd) <> #InsideLimits)
+    If ResetLineage : ResetOneElementLineage(#False) : EndIf
+    Limits\x = ElemStart : Limits\y = ElemEnd
+    OnePassSetElements_SegmentExam(ElemFile$, #FinishCompletionNow, ElapsedMilliseconds(), @Limits)
+    If RestoreID : SelectPBBElement(RestoreID) : EndIf
+  EndIf
+EndProcedure
+;
+Procedure PartialUpdate_ExpandZoneEnvelope(FileName$, *OldZoneStart.Integer, *OldZoneEnd.Integer)
   ;
-  ; Variables for updating elements based on the detected change:
-  Protected MustBeUpdated$, ClearedOOE$, FilePrefix$, ZoneExpanded, IsConcerned, ctType, CatchupModID, StartSeqElem
-  Protected *Elem.Elements
-  Protected pc, mpc, pcd, PosInOutOfElement
-  Protected POffset, CEDIsModified
-  Protected Limits.Point, MBU_Index, MBU_FixedIndex
-  Protected ModifiedSlice.String
-  Protected FIPS.FIPSPosStruct
-  Protected EncompassingData.EEDStruct, EncompassingMod.EEDStruct
+  ; Role: Phase 1 of PartialUpdateOfCode. Iteratively expands [*OldZoneStart, *OldZoneEnd]
+  ;       in *OldContent coordinates until no overlapping element or '\Continued' declaration
+  ;       extends beyond the envelope. Escalates to a full restart if an existing #PBBMacro
+  ;       is touched (inlined macro tokens across callers become invalid), while ignoring
+  ;       strictly enclosing #PBBModule containers so edits inside a module stay localized.
+  ; Output: Returns #True when the envelope is ready, or #False if full restart was triggered.
+  ;
+  Protected ZoneExpanded, FilePrefix$ = #CR$ + FileName$ + #TAB$
   Protected NewList CEDList.CED_Structure()
   ;
+  Repeat
+    ZoneExpanded = #False
+    ForEach ElementList()
+      If ElementList()\FileName = FileName$ And ElementList()\StartingPos > 0
+        If ElementList()\Type = #PBBModule And ElementList()\StartingPos < *OldZoneStart\i And ElementList()\EndingPos > *OldZoneEnd\i
+          Continue
+        EndIf
+        If BoundariesVersusLimits(ElementList()\StartingPos, ElementList()\EndingPos, *OldZoneStart\i, *OldZoneEnd\i) = #InsideLimits
+          If ElementList()\Type = #PBBMacro
+            ExplorationState = #ExplorationState_MustRestart
+            ProcedureReturn #False
+          EndIf
+          If ElementList()\StartingPos < *OldZoneStart\i : *OldZoneStart\i = ElementList()\StartingPos : ZoneExpanded = #True : EndIf
+          If ElementList()\EndingPos   > *OldZoneEnd\i   : *OldZoneEnd\i   = ElementList()\EndingPos   : ZoneExpanded = #True : EndIf
+        EndIf
+      EndIf
+      If ElementList()\Continued <> "" And FindString(#CR$ + ElementList()\Continued, FilePrefix$)
+        CED_StringToList(ElementList()\Continued, CEDList())
+        ForEach CEDList()
+          If CEDList()\Filename = FileName$ And
+             BoundariesVersusLimits(CEDList()\StartingPos, CEDList()\EndingPos, *OldZoneStart\i, *OldZoneEnd\i) = #InsideLimits
+            If CEDList()\StartingPos < *OldZoneStart\i : *OldZoneStart\i = CEDList()\StartingPos : ZoneExpanded = #True : EndIf
+            If CEDList()\EndingPos   > *OldZoneEnd\i   : *OldZoneEnd\i   = CEDList()\EndingPos   : ZoneExpanded = #True : EndIf
+          EndIf
+        Next
+      EndIf
+    Next
+  Until ZoneExpanded = #False
+  ProcedureReturn #True
+EndProcedure
+;
+Procedure PartialUpdate_ShiftAndInvalidate(FileName$, OldZoneStart, OldZoneEnd, NewZoneEnd, POffset, *MustBeUpdated.String, *ClearedOOE.String)
+  ;
+  ; Role: Phase 2 of PartialUpdateOfCode. Walks ElementList() once to shift downstream
+  ;       OOE_UsagePos, '\Continued' records, and primary declarations by POffset, while
+  ;       invalidating affected records in place (preserving FixedID and incoming UsageParents)
+  ;       or promoting a surviving '\Continued' declaration outside [OldZoneStart, NewZoneEnd].
+  ;
+  Protected pc, mpc, pcd, PosInOutOfElement, IsConcerned, CEDIsModified
+  Protected FilePrefix$ = #CR$ + FileName$ + #TAB$, FileComma$ = FileName$ + ","
+  Protected FileCommaLen = Len(FileComma$)
+  Protected NewList CEDList.CED_Structure()
+  ;
+  ForEach ElementList()
+    ; 1. Adjust out-of-element usage coordinates (\OOE_UsagePos)
+    pc = 0
+    Repeat
+      pc = FindString(ElementList()\OOE_UsagePos, FileComma$, pc + 1)
+      If pc
+        mpc = pc : pc + FileCommaLen
+        pcd = FindString(ElementList()\OOE_UsagePos, #CR$, pc)
+        If pcd = 0 : pcd = Len(ElementList()\OOE_UsagePos) + 1 : EndIf
+        PosInOutOfElement = Val(FastMid(ElementList()\OOE_UsagePos, pc, pcd - pc))
+        If PosInOutOfElement > OldZoneEnd
+          ElementList()\OOE_UsagePos = FastLeft(ElementList()\OOE_UsagePos, pc - 1) + Str(PosInOutOfElement + POffset) + FastMid(ElementList()\OOE_UsagePos, pcd)
+        ElseIf PosInOutOfElement >= OldZoneStart
+          ElementList()\OOE_UsagePos = FastLeft(ElementList()\OOE_UsagePos, mpc - 1) + FastMid(ElementList()\OOE_UsagePos, pcd + 1)
+          If ElementList()\OOE_UsagePos = ""
+            *ClearedOOE\s              = AddIndexToList(ElementList()\FixedID, *ClearedOOE\s)
+            ElementList()\UsageParents = RemoveIndexFromList(-1, ElementList()\UsageParents)
+          EndIf
+          pc = mpc - 1
+        EndIf
+      EndIf
+    Until pc = 0
+    ; 2. Shift or prune '\Continued' declarations
+    CEDIsModified = #False
+    If ElementList()\Continued <> "" And FindString(#CR$ + ElementList()\Continued, FilePrefix$)
+      CED_StringToList(ElementList()\Continued, CEDList())
+      ForEach CEDList()
+        If CEDList()\Filename = FileName$
+          If CEDList()\StartingPos > OldZoneEnd
+            CEDList()\StartingPos + POffset : CEDList()\EndingPos + POffset : CEDIsModified = #True
+          ElseIf ElementList()\Type = #PBBModule And CEDList()\StartingPos < OldZoneStart And CEDList()\EndingPos > OldZoneEnd
+            CEDList()\EndingPos + POffset : CEDIsModified = #True
+          ElseIf CEDList()\EndingPos >= OldZoneStart
+            If ElementList()\Type = #PBBEnumeration : *MustBeUpdated\s = AddIndexToList(ElementList()\FixedID, *MustBeUpdated\s) : EndIf
+            DeleteElement(CEDList()) : CEDIsModified = #True
+          EndIf
+        EndIf
+      Next
+      If CEDIsModified : ElementList()\Continued = CED_ListToString(CEDList()) : EndIf
+    EndIf
+    ; 3. Shift or invalidate primary declaration (promoting any surviving '\Continued' entry outside the zone)
+    If ElementList()\FileName = FileName$
+      IsConcerned = BoundariesVersusLimits(ElementList()\StartingPos, ElementList()\EndingPos, OldZoneStart, OldZoneEnd)
+      If IsConcerned = #AfterLimits
+        ElementList()\StartingPos + POffset : ElementList()\EndingPos + POffset
+      ElseIf IsConcerned = #InsideLimits
+        If ElementList()\Type = #PBBModule And ElementList()\StartingPos < OldZoneStart And ElementList()\EndingPos > OldZoneEnd
+          ElementList()\EndingPos + POffset
+        Else
+          CEDIsModified = #False
+          If ElementList()\Type = #PBBConstant And ElementList()\UsageParents <> ""
+            *MustBeUpdated\s = AddDependentConstantsToUpdateList(ElementList()\UsageParents, *MustBeUpdated\s)
+          EndIf
+          If ElementList()\Continued <> ""
+            CED_StringToList(ElementList()\Continued, CEDList())
+            ForEach CEDList()
+              If CEDList()\Filename <> FileName$ Or CEDList()\EndingPos < OldZoneStart Or CEDList()\StartingPos > NewZoneEnd
+                *MustBeUpdated\s = AddIndexToList(ElementList()\FixedID, *MustBeUpdated\s)
+                CED_ToMainDeclaration(CEDList())
+                CEDIsModified = #True
+                Break
+              EndIf
+            Next
+          EndIf
+          ResetOneElementLineage(#False)
+          If CEDIsModified
+            ElementList()\Continued = CED_ListToString(CEDList())
+          Else
+            If ElementList()\Parameters <> ""
+              RemoveParametersFromMapIndex(ElementList()\Parameters, ElementList()\FixedID)
+              ElementList()\Parameters = ""
+            EndIf
+            ElementList()\StartingPos = 0 : ElementList()\EndingPos = $7FFFFFFF
+          EndIf
+        EndIf
+      EndIf
+    EndIf
+  Next
+EndProcedure
+;
+Procedure PartialUpdate_CatchUpUsages(FileName$, OldZoneStart, NewZoneEnd, EndExamNew, ClearedOOE$, *MustBeUpdated.String)
+  ;
+  ; Role: Phase 3 catch-up pass of PartialUpdateOfCode. Scans downstream compilation segments
+  ;       (or local file scope for labels/loose files) for usages of newly edited unlinked
+  ;       elements and elements whose OOE_UsagePos was cleared. Enclosing containers are queued
+  ;       in *MustBeUpdated, out-of-container statements are re-parsed immediately, and usages
+  ;       inside an existing #PBBMacro trigger a full exploration restart.
+  ; Output: Returns #True on completion, or #False if a #PBBMacro escalation occurred.
+  ;
+  Shared PBB_CompilationSequence()
+  Protected StartSeqElem, MBU_FixedIndex, ctType, CatchupModID, pc, mpc
+  Protected CharSize = SizeOf(Character)
+  Protected ElemPurified$
+  Protected Limits.Point
+  Protected FIPS.FIPSPosStruct
+  Protected EncompassingData.EEDStruct, EncompassingMod.EEDStruct
+  ;
+  ForEach PBB_CompilationSequence()
+    If PBB_CompilationSequence()\FileName$ = FileName$ And
+       NewZoneEnd >= PBB_CompilationSequence()\LocalStartPos And NewZoneEnd <= PBB_CompilationSequence()\LocalEndPos
+      StartSeqElem = @PBB_CompilationSequence()
+      Break
+    EndIf
+  Next
+  ;
+  ForEach ElementList()
+    If ElementList()\StartingPos > 0 And
+       Not (ElementList()\Type = #PBBVariable And (ElementList()\VariableSpecie = "Protected" Or ElementList()\VariableSpecie = "Static")) And
+       ((ElementList()\FileName = FileName$ And ElementList()\StartingPos >= OldZoneStart And
+         ElementList()\StartingPos <= NewZoneEnd And ElementList()\OOE_UsagePos = "" And ElementList()\UsageParents = "") Or
+        (ElementList()\OOE_UsagePos = "" And ClearedOOE$ <> "" And FindString(ClearedOOE$, "/" + Str(ElementList()\FixedID) + "/")))
+      ClearStructure(@FIPS, FIPSPosStruct)
+      If ElementList()\Type = #PBBLabel Or StartSeqElem = 0
+        If EndExamNew <= 0 : Continue : EndIf
+        FIPS\ScanMode  = #FIPSMode_LocalOnly
+        FIPS\FileName$ = FileName$
+        If ElementList()\Type = #PBBLabel : FIPS\PosInCode = 1 : Else : FIPS\PosInCode = NewZoneEnd : EndIf
+        FIPS\EndLimit  = EndExamNew
+      Else
+        FIPS\ScanMode          = #FIPSMode_Global
+        FIPS\FIPSContinue      = #True
+        FIPS\FileName$         = FileName$
+        FIPS\PosInCode         = NewZoneEnd - 1
+        FIPS\CurrentSeqElement = StartSeqElem
+      EndIf
+      ElemPurified$ = ElementList()\PurifiedName
+      PushListPosition(ElementList())
+      While FindInWholeProjectSequences(ElemPurified$, @FIPS, #CheckAll | #CheckOneKeyWordOnly)
+        FIPS\FIPSContinue = #True
+        If FIPS\FileName$ = FileName$ And FIPS\PosInCode >= OldZoneStart And FIPS\PosInCode <= NewZoneEnd : Continue : EndIf
+        MBU_FixedIndex = 0
+        For ctType = #PBBProcedure To #PBBImport
+          If ctType <> #PBBModule And ctType <> #PBBLabel And ctType <> #PBBConstant And ctType <> #PBBVariable
+            GetEncompassingLimitsAndName(ctType, FIPS\FileName$, FIPS\PosInCode, FIPS\SearchString, FIPS\SearchString_LCase, FIPS\SegmentEnd, @EncompassingData)
+            If EncompassingData\EndingPos > 0
+              If ctType = #PBBMacro
+                PopListPosition(ElementList())
+                ExplorationState = #ExplorationState_MustRestart
+                ProcedureReturn #False
+              EndIf
+              CatchupModID = -1
+              If GetEncompassingLimitsAndName(#PBBModule, FIPS\FileName$, FIPS\PosInCode, FIPS\SearchString, FIPS\SearchString_LCase, FIPS\SegmentEnd, @EncompassingMod) <> ""
+                CatchupModID = GetModuleID(EncompassingMod\ElementName$)
+              EndIf
+              If CatchupModID <> 0
+                MBU_FixedIndex = FindElementInList(PurifyElementName(EncompassingData\ElementName$), ctType, 0, "", 0, -1, "", 0, CatchupModID)
+              EndIf
+              If MBU_FixedIndex > 0
+                *MustBeUpdated\s = AddIndexToList(MBU_FixedIndex, *MustBeUpdated\s)
+                FIPS\PosInCode   = EncompassingData\EndingPos
+              EndIf
+              Break
+            EndIf
+          EndIf
+        Next
+        If MBU_FixedIndex = 0
+          GetEncompassingLimitsAndName(#PBBWith, FIPS\FileName$, FIPS\PosInCode, FIPS\SearchString, FIPS\SearchString_LCase, FIPS\SegmentEnd, @EncompassingData)
+          If EncompassingData\EndingPos > 0
+            Limits\x = EncompassingData\StartingPos : Limits\y = EncompassingData\EndingPos
+          Else
+            pc = FIPS\PosInCode
+            FastFindPrecReturn(FIPS\SearchString\s, pc)
+            While pc > 1
+              mpc = IsLineContinuedAtEnd(FIPS\SearchString, pc)
+              If mpc : pc = mpc : Else : Break : EndIf
+            Wend
+            If pc = 0 Or PeekC(@FIPS\SearchString\s + (pc - 1) * CharSize) = #CR : pc + 1 : EndIf
+            Limits\x = pc : Limits\y = FIPS\PosInCode
+          EndIf
+          OnePassSetElements_SegmentExam(FIPS\FileName$, #FinishCompletionNow, ElapsedMilliseconds(), @Limits)
+          FIPS\PosInCode = Limits\y
+        EndIf
+      Wend
+      PopListPosition(ElementList())
+    EndIf
+  Next
+  ProcedureReturn #True
+EndProcedure
+;
+Procedure PartialUpdate_ProcessQueued(FileName$, OldZoneStart, NewZoneEnd, MustBeUpdated$)
+  ;
+  ; Role: Phase 3 queue processor of PartialUpdateOfCode. Re-examines queued containers,
+  ;       promoted '\Continued' blocks, multi-part enumerations, and transitively dependent
+  ;       constants located outside the active modified zone.
+  ;
+  Protected MBU_Index = 1, MBU_FixedIndex, pc, mpc
+  Protected *Elem.Elements
+  Protected NewList CEDList.CED_Structure()
+  ;
+  Repeat
+    MBU_Index + 1
+    MBU_FixedIndex = Val(StringField(MustBeUpdated$, MBU_Index, "/"))
+    If MBU_FixedIndex And SelectPBBElement(MBU_FixedIndex)
+      If ElementList()\Type = #PBBEnumeration
+        PartialUpdate_ReParseIfOutside(FileName$, OldZoneStart, NewZoneEnd, ElementList()\FileName, ElementList()\StartingPos, ElementList()\EndingPos, MBU_FixedIndex)
+        If ElementList()\Continued <> ""
+          CED_StringToList(ElementList()\Continued, CEDList())
+          ForEach CEDList()
+            PartialUpdate_ReParseIfOutside(FileName$, OldZoneStart, NewZoneEnd, CEDList()\Filename, CEDList()\StartingPos, CEDList()\EndingPos, MBU_FixedIndex)
+          Next
+        EndIf
+        pc = 1
+        Repeat
+          pc + 1
+          mpc = Val(StringField(ElementList()\UsageParents, pc, "/"))
+          If mpc = 0 : Break : EndIf
+          If mpc > 0 And mpc < NextElementID
+            *Elem = ElementFixedIndexes(mpc)
+            If *Elem And *Elem\Type = #PBBConstant And *Elem\LocalVarContainer = MBU_FixedIndex
+              MustBeUpdated$ = AddDependentConstantsToUpdateList(*Elem\UsageParents, MustBeUpdated$)
+            EndIf
+          EndIf
+        ForEver
+      ElseIf ElementList()\Type = #PBBConstant
+        MustBeUpdated$ = AddDependentConstantsToUpdateList(ElementList()\UsageParents, MustBeUpdated$)
+        If ElementList()\StartingPos > 0 And
+           (ElementList()\FileName <> FileName$ Or BoundariesVersusLimits(ElementList()\StartingPos, ElementList()\EndingPos, OldZoneStart, NewZoneEnd) <> #InsideLimits)
+          ElementList()\Value = ComputeConstantValue(ElementList()\Declaration, ElementList()\EnclosingModuleID, ElementList()\FileName, ElementList()\StartingPos)
+        EndIf
+      Else
+        If ElementList()\LocalVarContainer > 0 And ElementList()\Type = #PBBVariable And SelectPBBElement(ElementList()\LocalVarContainer)
+          MBU_FixedIndex = ElementList()\FixedID
+        EndIf
+        PartialUpdate_ReParseIfOutside(FileName$, OldZoneStart, NewZoneEnd, ElementList()\FileName, ElementList()\StartingPos, ElementList()\EndingPos, MBU_FixedIndex, #True)
+      EndIf
+    EndIf
+  Until MBU_FixedIndex = 0
+EndProcedure
+;
+Procedure PartialUpdateOfCode(*OldContent.String, *NewContent.String, FileName$)
+  ;
+  ; Role: Orchestrates incremental AST updates when 'FileName$' changes on disk.
+  ;       Isolates the modified line span between '*OldContent' and '*NewContent',
+  ;       escalates on guard symbols (IncludeFile/Module/Macro/CompilerIf) or touched
+  ;       macros/homonyms, then runs the 4 incremental phases (envelope expansion,
+  ;       coordinate shifting & invalidation, modified-zone re-parse + catch-up scan,
+  ;       queued dependent re-evaluation) before final purge and usage propagation.
+  ;
+  Shared PBB_FileListing(), PBB_BinaryFileListing()
+  Protected ModStartPos, EndExamOld, EndExamNew, MatchingEndChars
+  Protected ModOldEndPos, ModNewEndPos, OldZoneStart, OldZoneEnd, NewZoneEnd, POffset
+  Protected *OldPtr.Character, *Char.Character
+  Protected CharSize = SizeOf(Character)
+  Protected Limits.Point
+  Protected ModifiedSlice.String, MustBeUpdated.String, ClearedOOE.String
+  ;
   If ExplorationState <> #ExplorationState_Completed
-    ; Exploration is still in progress: restart full exploration from the beginning
     ExplorationState = #ExplorationState_MustRestart
     ProcedureReturn #False
   EndIf
   ;
-  ; Determine which part of the file has been modified:
   EndExamOld = FindIDENotations(*OldContent) - 1
   EndExamNew = FindIDENotations(*NewContent) - 1
-  ;
-  ModStartPos = FindStartOfDifference(*OldContent, *NewContent, min(EndExamOld, EndExamNew))
-  If ModStartPos = 0 And EndExamOld <> EndExamNew
-    ModStartPos = min(EndExamOld, EndExamNew) + 1
-  EndIf
+  If min(EndExamOld, EndExamNew) > 0 : ModStartPos = FindStartOfDifference(*OldContent, *NewContent, min(EndExamOld, EndExamNew)) : EndIf
+  If ModStartPos = 0 And EndExamOld <> EndExamNew : ModStartPos = min(EndExamOld, EndExamNew) + 1 : EndIf
   If ModStartPos
-    ;
-    ; Determine the end of the modified section:
-    ModOldEndPos = EndExamOld
-    ModNewEndPos = EndExamNew
-    ;
-    ; Search for the end of differences between the two buffers (backwards from the end):
+    ModOldEndPos     = EndExamOld
+    ModNewEndPos     = EndExamNew
     MatchingEndChars = FindEndOfDifference(*OldContent, *NewContent, ModStartPos, EndExamOld, EndExamNew)
     If MatchingEndChars > 0
       ModOldEndPos = EndExamOld - MatchingEndChars + 1
       ModNewEndPos = EndExamNew - MatchingEndChars + 1
     EndIf
-    ;
-    ; Expand the modified section to cover at least one full physical line in *OldContent:
+    ; Expand modified span to full physical lines in *OldContent while preserving exact POffset
     *OldPtr = @*OldContent\s
-    ;
-    *Char = *OldPtr + (ModStartPos - 2) * CharSize
+    *Char   = *OldPtr + (ModStartPos - 2) * CharSize
     While ModStartPos > 1 And *Char\c <> #CR : ModStartPos - 1 : *Char - CharSize : Wend
-    ;
     *Char = *OldPtr + (ModOldEndPos - 1) * CharSize
     While ModOldEndPos < EndExamOld And *Char\c <> #CR : ModOldEndPos + 1 : ModNewEndPos + 1 : *Char + CharSize : Wend
-    ; Position right before the carriage return when ending on a line break:
-    If ModOldEndPos > 0 And PeekC(*OldPtr + (ModOldEndPos - 1) * CharSize) = #CR : ModOldEndPos - 1 : EndIf
-    If ModNewEndPos > 0 And PeekC(@*NewContent\s + (ModNewEndPos - 1) * CharSize) = #CR : ModNewEndPos - 1 : EndIf
+    If ModOldEndPos > 0 And ModNewEndPos > 0 And PeekC(*OldPtr + (ModOldEndPos - 1) * CharSize) = #CR And PeekC(@*NewContent\s + (ModNewEndPos - 1) * CharSize) = #CR
+      ModOldEndPos - 1 : ModNewEndPos - 1
+    EndIf
     ;
     If ModOldEndPos >= ModStartPos Or ModNewEndPos >= ModStartPos
-      ; Escalate to full re-exploration when include, module, macro, or compiler directives were added, removed, or edited:
-      ModifiedSlice\s = ""
-      If ModOldEndPos >= ModStartPos
-        ModifiedSlice\s = LCase(FastMid(*OldContent\s, ModStartPos, ModOldEndPos - ModStartPos + 1))
-      EndIf
-      If ModNewEndPos >= ModStartPos
-        ModifiedSlice\s + #CR$ + LCase(FastMid(*NewContent\s, ModStartPos, ModNewEndPos - ModStartPos + 1))
-      EndIf
+      If ModOldEndPos >= ModStartPos : ModifiedSlice\s = LCase(FastMid(*OldContent\s, ModStartPos, ModOldEndPos - ModStartPos + 1)) : EndIf
+      If ModNewEndPos >= ModStartPos : ModifiedSlice\s + #CR$ + LCase(FastMid(*NewContent\s, ModStartPos, ModNewEndPos - ModStartPos + 1)) : EndIf
       If SliceTouchesGuardSymbol(@ModifiedSlice)
         ExplorationState = #ExplorationState_MustRestart
         ProcedureReturn #True
       EndIf
       ;
-      OldZoneStart = ModStartPos
-      OldZoneEnd   = ModOldEndPos
-      POffset      = ModNewEndPos - ModOldEndPos
-      FilePrefix$  = #CR$ + FileName$ + #TAB$
-      ;
-      ; -----------------------------------------------------------------------------------
-      ; PHASE 1: Compute the full envelope [OldZoneStart, OldZoneEnd] in *OldContent coordinates.
-      ; Repeats until no further overlapping container (Procedure, Structure, Enumeration, etc.)
-      ; expands the boundaries, regardless of element order in ElementList().
-      ; -----------------------------------------------------------------------------------
-      Repeat
-        ZoneExpanded = #False
-        ForEach ElementList()
-          If ElementList()\FileName = FileName$ And ElementList()\StartingPos > 0
-            ; Do not expand to an entire Module when the edit is strictly inside the module body
-            If ElementList()\Type = #PBBModule And ElementList()\StartingPos < OldZoneStart And ElementList()\EndingPos > OldZoneEnd
-              Continue
-            EndIf
-            If BoundariesVersusLimits(ElementList()\StartingPos, ElementList()\EndingPos, OldZoneStart, OldZoneEnd) = #InsideLimits
-              If ElementList()\Type = #PBBMacro
-                ; Editing inside an existing Macro invalidates inlined MacroTokens across callers: trigger full restart
-                ExplorationState = #ExplorationState_MustRestart
-                ProcedureReturn #True
-              EndIf
-              If ElementList()\StartingPos < OldZoneStart
-                OldZoneStart = ElementList()\StartingPos
-                ZoneExpanded = #True
-              EndIf
-              If ElementList()\EndingPos > OldZoneEnd
-                OldZoneEnd   = ElementList()\EndingPos
-                ZoneExpanded = #True
-              EndIf
-            EndIf
-          EndIf
-          ;
-          ; Expand the modified zone envelope to any overlapping secondary declaration in '\Continued':
-          If ElementList()\Continued <> "" And FindString(#CR$ + ElementList()\Continued, FilePrefix$)
-            CED_StringToList(ElementList()\Continued, CEDList())
-            ForEach CEDList()
-              If CEDList()\Filename = FileName$ And
-                 BoundariesVersusLimits(CEDList()\StartingPos, CEDList()\EndingPos, OldZoneStart, OldZoneEnd) = #InsideLimits
-                If CEDList()\StartingPos < OldZoneStart
-                  OldZoneStart = CEDList()\StartingPos
-                  ZoneExpanded = #True
-                EndIf
-                If CEDList()\EndingPos > OldZoneEnd
-                  OldZoneEnd   = CEDList()\EndingPos
-                  ZoneExpanded = #True
-                EndIf
-              EndIf
-            Next
-          EndIf
-        Next
-      Until ZoneExpanded = #False
-      ;
+      OldZoneStart = ModStartPos : OldZoneEnd = ModOldEndPos : POffset = ModNewEndPos - ModOldEndPos
+      ; Phase 1: Expand envelope to all overlapping elements in *OldContent coordinates
+      If PartialUpdate_ExpandZoneEnvelope(FileName$, @OldZoneStart, @OldZoneEnd) = #False
+        ProcedureReturn #True
+      EndIf
       NewZoneEnd = OldZoneEnd + POffset
-      ;
-      ; -----------------------------------------------------------------------------------
-      ; PHASE 2: Update OOE_UsagePos, Continued records, and ElementList() against [OldZoneStart, OldZoneEnd]
-      ; -----------------------------------------------------------------------------------
-      ForEach ElementList()
-        ;
-        ; 1. Adjust usage references in out-of-element code (\OOE_UsagePos):
-        pc = 0
-        Repeat
-          pc = FindString(ElementList()\OOE_UsagePos, FileName$ + ",", pc + 1)
-          If pc
-            mpc = pc
-            pc + Len(FileName$ + ",")
-            pcd = FindString(ElementList()\OOE_UsagePos, #CR$, pc)
-            If pcd = 0 : pcd = Len(ElementList()\OOE_UsagePos) + 1 : EndIf
-            PosInOutOfElement = Val(FastMid(ElementList()\OOE_UsagePos, pc, pcd - pc))
-            If PosInOutOfElement > OldZoneEnd
-              ; Strictly after the modified zone: shift character position by POffset
-              ElementList()\OOE_UsagePos = FastLeft(ElementList()\OOE_UsagePos, pc - 1) + Str(PosInOutOfElement + POffset) +
-                                           FastMid(ElementList()\OOE_UsagePos, pcd)
-            ElseIf PosInOutOfElement >= OldZoneStart
-              ; Inside the modified zone: remove reference (will be re-evaluated during re-scan)
-              ElementList()\OOE_UsagePos = FastLeft(ElementList()\OOE_UsagePos, mpc - 1) + FastMid(ElementList()\OOE_UsagePos, pcd + 1)
-              If ElementList()\OOE_UsagePos = ""
-                ClearedOOE$                = AddIndexToList(ElementList()\FixedID, ClearedOOE$)
-                ElementList()\UsageParents = RemoveIndexFromList(-1, ElementList()\UsageParents)
-              EndIf
-              pc = mpc - 1
-            EndIf
-          EndIf
-        Until pc = 0
-        ;
-        ; 2. Adjust 'Continued' positions for enumerations, variables, procedures, or modules:
-        CEDIsModified = #False
-        If ElementList()\Continued <> "" And FindString(#CR$ + ElementList()\Continued, FilePrefix$)
-          CED_StringToList(ElementList()\Continued, CEDList())
-          ForEach CEDList()
-            If CEDList()\Filename = FileName$
-              If CEDList()\EndingPos < OldZoneStart
-                ; Entirely before the modified zone: keep intact
-              ElseIf CEDList()\StartingPos > OldZoneEnd
-                ; Entirely after the modified zone: shift positions by POffset
-                CEDList()\StartingPos + POffset
-                CEDList()\EndingPos   + POffset
-                CEDIsModified = #True
-              ElseIf ElementList()\Type = #PBBModule And CEDList()\StartingPos < OldZoneStart And CEDList()\EndingPos > OldZoneEnd
-                ; The modified zone is strictly inside this secondary Module/DeclareModule block: shift its end boundary
-                CEDList()\EndingPos + POffset
-                CEDIsModified = #True
-              Else
-                ; Inside the modified zone: remove segment (will be re-created if still present)
-                If ElementList()\Type = #PBBEnumeration
-                  MustBeUpdated$ = AddIndexToList(ElementList()\FixedID, MustBeUpdated$)
-                EndIf
-                DeleteElement(CEDList())
-                CEDIsModified = #True
-              EndIf
-            EndIf
-          Next
-          ;
-          If CEDIsModified
-            ElementList()\Continued = CED_ListToString(CEDList())
-          EndIf
-        EndIf
-        ;
-        ; 3. Shift or invalidate the primary element declaration if located in FileName$:
-        If ElementList()\FileName = FileName$
-          IsConcerned = BoundariesVersusLimits(ElementList()\StartingPos, ElementList()\EndingPos, OldZoneStart, OldZoneEnd)
-          If IsConcerned = #AfterLimits
-            ; Entirely after the modified zone: shift positions by POffset
-            ElementList()\StartingPos + POffset
-            ElementList()\EndingPos   + POffset
-          ElseIf IsConcerned = #InsideLimits
-            If ElementList()\Type = #PBBModule And ElementList()\StartingPos < OldZoneStart And ElementList()\EndingPos > OldZoneEnd
-              ; The modified zone is strictly inside the module body: only adjust the module's ending position
-              ElementList()\EndingPos + POffset
-            Else
-              ; Invalidate in place (or promote a surviving '\Continued' entry outside the zone)
-              DeleteOneElementForPartialUpdate()
-            EndIf
-          EndIf
-        EndIf
-        ;
-      Next
-      ;
-      ; -----------------------------------------------------------------------------------
-      ; PHASE 3: Update inclusion offsets, re-parse the modified zone, then update dependents
-      ; -----------------------------------------------------------------------------------
+      ; Phase 2: Shift downstream positions and invalidate/promote affected elements
+      PartialUpdate_ShiftAndInvalidate(FileName$, OldZoneStart, OldZoneEnd, NewZoneEnd, POffset, @MustBeUpdated, @ClearedOOE)
+      ; Phase 3: Update dead zones, inclusion offsets, and compilation sequence bounds
       If POffset <> 0
         PushListPosition(PBB_FileListing())
-        ; Shift downstream dead zones in FileName$ and inclusion offsets in child source/binary files
         ForEach PBB_FileListing()
           If PBB_FileListing()\FileName$ = FileName$
             ForEach PBB_FileListing()\DeadZones()
-              If PBB_FileListing()\DeadZones()\StartingPos > ModOldEndPos
-                PBB_FileListing()\DeadZones()\StartingPos + POffset
-              EndIf
-              If PBB_FileListing()\DeadZones()\EndingPos > ModOldEndPos
-                PBB_FileListing()\DeadZones()\EndingPos + POffset
-              EndIf
+              If PBB_FileListing()\DeadZones()\StartingPos > ModOldEndPos : PBB_FileListing()\DeadZones()\StartingPos + POffset : EndIf
+              If PBB_FileListing()\DeadZones()\EndingPos   > ModOldEndPos : PBB_FileListing()\DeadZones()\EndingPos   + POffset : EndIf
             Next
           ElseIf PBB_FileListing()\ParentFileName = FileName$ And PBB_FileListing()\PosInParent > ModOldEndPos
             PBB_FileListing()\PosInParent + POffset
@@ -4617,203 +4547,44 @@ Procedure PartialUpdateOfCode(*OldContent.String, *NewContent.String, FileName$)
         Next
         UpdateVirtualPositionsAndSequence(PBBFicPrincipalPB$, #True)
         PopListPosition(PBB_FileListing())
+      ElseIf Len(*NewContent\s) <> Len(*OldContent\s)
+        PushListPosition(PBB_FileListing()) : UpdateVirtualPositionsAndSequence(PBBFicPrincipalPB$, #True) : PopListPosition(PBB_FileListing())
       EndIf
-      ;
       ResetPBBAnalysisCaches()
-      ;
-      ; 1. Re-examine the modified zone in *NewContent (unless the edit occurred strictly inside an inactive DeadZone):
-      If NewZoneEnd < OldZoneStart
-        NewZoneEnd = OldZoneStart
+      ; Re-examine the modified zone in *NewContent (skipping empty buffers and inactive DeadZones)
+      If EndExamNew <= 0
+        OldZoneStart = 1 : NewZoneEnd = 0
+      Else
+        If NewZoneEnd < OldZoneStart : NewZoneEnd = OldZoneStart : EndIf
+        If OldZoneStart > EndExamNew : OldZoneStart = max(1, EndExamNew - 1) : NewZoneEnd = EndExamNew : EndIf
+        If IsPosInDeadZone(FileName$, OldZoneStart) = #False
+          Limits\x = OldZoneStart : Limits\y = NewZoneEnd
+          OnePassSetElements_SegmentExam(FileName$, #FinishCompletionNow, ElapsedMilliseconds(), @Limits)
+          NewZoneEnd = Limits\y
+        EndIf
       EndIf
-      If OldZoneStart > EndExamNew And EndExamNew > 1
-        OldZoneStart = EndExamNew - 1
-        NewZoneEnd   = EndExamNew
-      EndIf
-      If IsPosInDeadZone(FileName$, OldZoneStart) = #False
-        Limits\x = OldZoneStart
-        Limits\y = NewZoneEnd
-        OnePassSetElements_SegmentExam(FileName$, #FinishCompletionNow, ElapsedMilliseconds(), @Limits)
-        NewZoneEnd = Limits\y
-      EndIf
-      ;
-      ; If a deleted/renamed element had callers and still shares a homonym in ElementMapIndex(),
-      ; trigger a full restart so those callers rebind to the surviving homonym:
+      ; Escalate when a deleted/renamed element with callers still shares a homonym in ElementMapIndex()
       ForEach ElementList()
         If ElementList()\StartingPos = 0 And (ElementList()\UsageParents <> "" Or ElementList()\OOE_UsagePos <> "")
-          If FindMapElement(ElementMapIndex(), ElementList()\PurifiedName) And
-             FindString(ElementMapIndex(), ",", FindString(ElementMapIndex(), ",") + 1)
+          If FindMapElement(ElementMapIndex(), ElementList()\PurifiedName) And FindString(ElementMapIndex(), ",", FindString(ElementMapIndex(), ",") + 1)
             ExplorationState = #ExplorationState_MustRestart
             ProcedureReturn #True
           EndIf
         EndIf
       Next
-      ;
-      ; 2. Locate compilation sequence anchor at NewZoneEnd for downstream catch-up scans:
-      ForEach PBB_CompilationSequence()
-        If PBB_CompilationSequence()\FileName$ = FileName$ And
-           NewZoneEnd >= PBB_CompilationSequence()\LocalStartPos And
-           NewZoneEnd <= PBB_CompilationSequence()\LocalEndPos
-          StartSeqElem = @PBB_CompilationSequence()
-          Break
-        EndIf
-      Next
-      ;
-      ; 3. Catch-up pass: locate downstream usages of unlinked edited elements (or elements whose
-      ;    OOE_UsagePos was cleared) and delegate re-parsing to MustBeUpdated$ / OnePassSetElements_SegmentExam():
-      ForEach ElementList()
-        If ElementList()\StartingPos > 0 And
-           Not (ElementList()\Type = #PBBVariable And
-                (ElementList()\VariableSpecie = "Protected" Or ElementList()\VariableSpecie = "Static")) And
-           ((ElementList()\FileName = FileName$ And ElementList()\StartingPos >= OldZoneStart And
-             ElementList()\StartingPos <= NewZoneEnd And ElementList()\OOE_UsagePos = "" And ElementList()\UsageParents = "") Or
-            (ElementList()\OOE_UsagePos = "" And ClearedOOE$ <> "" And
-             FindString(ClearedOOE$, "/" + Str(ElementList()\FixedID) + "/")))
-          ;
-          ClearStructure(@FIPS, FIPSPosStruct)
-          If ElementList()\Type = #PBBLabel Or StartSeqElem = 0
-            ; Labels can be referenced upstream in the same file; loose project files are scanned locally
-            FIPS\ScanMode  = #FIPSMode_LocalOnly
-            FIPS\FileName$ = FileName$
-            If ElementList()\Type = #PBBLabel
-              FIPS\PosInCode = 1
-            Else
-              FIPS\PosInCode = NewZoneEnd
-            EndIf
-            FIPS\EndLimit = EndExamNew
-          Else
-            ; Resume global chronological sequence scan strictly from NewZoneEnd onward
-            FIPS\ScanMode          = #FIPSMode_Global
-            FIPS\FIPSContinue      = #True
-            FIPS\FileName$         = FileName$
-            FIPS\PosInCode         = NewZoneEnd - 1
-            FIPS\CurrentSeqElement = StartSeqElem
-          EndIf
-          ;
-          FilePrefix$ = ElementList()\PurifiedName
-          PushListPosition(ElementList())
-          While FindInWholeProjectSequences(FilePrefix$, @FIPS, #CheckAll | #CheckOneKeyWordOnly)
-            FIPS\FIPSContinue = #True
-            If FIPS\FileName$ = FileName$ And FIPS\PosInCode >= OldZoneStart And FIPS\PosInCode <= NewZoneEnd
-              Continue
-            EndIf
-            ;
-            ; Check if the occurrence resides inside an encompassing block container (excluding #PBBModule)
-            MBU_FixedIndex = 0
-            For ctType = #PBBProcedure To #PBBImport
-              If ctType <> #PBBModule And ctType <> #PBBLabel And ctType <> #PBBConstant And ctType <> #PBBVariable
-                GetEncompassingLimitsAndName(ctType, FIPS\FileName$, FIPS\PosInCode,
-                                             FIPS\SearchString, FIPS\SearchString_LCase, FIPS\SegmentEnd, @EncompassingData)
-                If EncompassingData\EndingPos > 0
-                  If ctType = #PBBMacro
-                    PopListPosition(ElementList())
-                    ExplorationState = #ExplorationState_MustRestart
-                    ProcedureReturn #True
-                  EndIf
-                  CatchupModID = -1
-                  If GetEncompassingLimitsAndName(#PBBModule, FIPS\FileName$, FIPS\PosInCode,
-                                                  FIPS\SearchString, FIPS\SearchString_LCase, FIPS\SegmentEnd, @EncompassingMod) <> ""
-                    CatchupModID = GetModuleID(EncompassingMod\ElementName$)
-                  EndIf
-                  If CatchupModID <> 0
-                    MBU_FixedIndex = FindElementInList(PurifyElementName(EncompassingData\ElementName$), ctType, 0, "", 0, -1, "", 0, CatchupModID)
-                  EndIf
-                  If MBU_FixedIndex > 0
-                    MustBeUpdated$ = AddIndexToList(MBU_FixedIndex, MustBeUpdated$)
-                    FIPS\PosInCode = EncompassingData\EndingPos
-                  EndIf
-                  Break
-                EndIf
-              EndIf
-            Next
-            ;
-            ; Out-of-container occurrence: re-parse the enclosing 'With' block or complete logical statement
-            If MBU_FixedIndex = 0
-              GetEncompassingLimitsAndName(#PBBWith, FIPS\FileName$, FIPS\PosInCode,
-                                           FIPS\SearchString, FIPS\SearchString_LCase, FIPS\SegmentEnd, @EncompassingData)
-              If EncompassingData\EndingPos > 0
-                Limits\x = EncompassingData\StartingPos
-                Limits\y = EncompassingData\EndingPos
-              Else
-                pc = FIPS\PosInCode
-                FastFindPrecReturn(FIPS\SearchString\s, pc)
-                While pc > 1
-                  mpc = IsLineContinuedAtEnd(FIPS\SearchString, pc)
-                  If mpc : pc = mpc : Else : Break : EndIf
-                Wend
-                If PeekC(@FIPS\SearchString\s + (pc - 1) * CharSize) = #CR : pc + 1 : EndIf
-                Limits\x = pc
-                Limits\y = FIPS\PosInCode
-              EndIf
-              OnePassSetElements_SegmentExam(FIPS\FileName$, #FinishCompletionNow, ElapsedMilliseconds(), @Limits)
-              FIPS\PosInCode = Limits\y
-            EndIf
-          Wend
-          PopListPosition(ElementList())
-        EndIf
-      Next
-      ;
-      ; 4. Re-examine queued containers, promoted continuations, multi-part enumerations, and dependent constants:
-      If MustBeUpdated$
-        MBU_Index = 1 ; Skip the leading "/" maintained by AddIndexToList()
-        Repeat
-          MBU_Index + 1
-          MBU_FixedIndex = Val(StringField(MustBeUpdated$, MBU_Index, "/"))
-          If MBU_FixedIndex And SelectPBBElement(MBU_FixedIndex)
-            ;
-            If ElementList()\Type = #PBBEnumeration
-              ; Re-parse primary block and any promoted \Continued secondary blocks located outside the modified zone
-              ReParseElementIfOutside(ElementList()\FileName, ElementList()\StartingPos, ElementList()\EndingPos, MBU_FixedIndex)
-              If ElementList()\Continued <> ""
-                CED_StringToList(ElementList()\Continued, CEDList())
-                ForEach CEDList()
-                  ReParseElementIfOutside(CEDList()\Filename, CEDList()\StartingPos, CEDList()\EndingPos, MBU_FixedIndex)
-                Next
-              EndIf
-              ;
-              ; Queue any external constants that depend on the constants of this enumeration
-              pc = 1
-              Repeat
-                pc + 1
-                mpc = Val(StringField(ElementList()\UsageParents, pc, "/"))
-                If mpc = 0 : Break : EndIf
-                If mpc > 0
-                  *Elem = ElementFixedIndexes(mpc)
-                  If *Elem And *Elem\Type = #PBBConstant And *Elem\LocalVarContainer = MBU_FixedIndex
-                    MustBeUpdated$ = AddDependentConstantsToUpdateList(*Elem\UsageParents, MustBeUpdated$)
-                  EndIf
-                EndIf
-              ForEver
-              ;
-            ElseIf ElementList()\Type = #PBBConstant
-              ; Propagate to any transitive dependent constants and re-evaluate in memory if outside the modified zone
-              MustBeUpdated$ = AddDependentConstantsToUpdateList(ElementList()\UsageParents, MustBeUpdated$)
-              If IsOutsideModifiedZone(ElementList()\FileName, ElementList()\StartingPos, ElementList()\EndingPos)
-                ElementList()\Value = ComputeConstantValue(ElementList()\Declaration, ElementList()\EnclosingModuleID,
-                                                           ElementList()\FileName, ElementList()\StartingPos)
-              EndIf
-              ;
-            Else
-              ; For local variables, re-parse their enclosing container (Procedure/Macro) instead of the variable itself
-              If ElementList()\LocalVarContainer > 0 And ElementList()\Type = #PBBVariable
-                SelectPBBElement(ElementList()\LocalVarContainer)
-                MBU_FixedIndex = ElementList()\FixedID
-              EndIf
-              If IsOutsideModifiedZone(ElementList()\FileName, ElementList()\StartingPos, ElementList()\EndingPos)
-                ResetOneElementLineage(#False)
-                ReParseElementIfOutside(ElementList()\FileName, ElementList()\StartingPos, ElementList()\EndingPos, MBU_FixedIndex)
-              EndIf
-            EndIf
-          EndIf
-        Until MBU_FixedIndex = 0
+      ; Downstream catch-up, queued dependent re-parsing, then final purge and UsagePropagation()
+      If PartialUpdate_CatchUpUsages(FileName$, OldZoneStart, NewZoneEnd, EndExamNew, ClearedOOE\s, @MustBeUpdated) = #False
+        ProcedureReturn #True
       EndIf
-      ;
-      ; 5. Purge any remaining invalidated elements (StartingPos = 0) and run UsagePropagation():
+      If MustBeUpdated\s <> ""
+        PartialUpdate_ProcessQueued(FileName$, OldZoneStart, NewZoneEnd, MustBeUpdated\s)
+      EndIf
       OnePassSetElements(#FinishCompletionNow)
-      ;
       ProcedureReturn #True
     EndIf
+  ElseIf Len(*NewContent\s) <> Len(*OldContent\s)
+    PushListPosition(PBB_FileListing()) : UpdateVirtualPositionsAndSequence(PBBFicPrincipalPB$, #True) : PopListPosition(PBB_FileListing())
   EndIf
-  ;
   ProcedureReturn #False
 EndProcedure
 ;
@@ -5186,7 +4957,7 @@ Procedure RegisterOrUpdateProcVariable(*Result.VariableListings, List ProcVarsLi
     EndIf
     If MatchedID > 0
       If ElementList()\Type = #PBBVariable
-        If VariableSpecie$ = "Define" And (ElementList()\LocalVarContainer <= 0 Or *VarEntry <> 0)
+        If VariableSpecie$ = "Define" And SubSpecie$ <> "" And (ElementList()\LocalVarContainer <= 0 Or *VarEntry <> 0)
           IsUsed = #True
         EndIf
         If TypeToken$ = "" Or IsUsed = #False
@@ -5313,10 +5084,6 @@ Procedure ListVariables(ProcOrMacroName$, *Result.VariableListings, TargetElemen
   EvalContext\PosInCode       = MacroProcEndingPos
   EvalContext\FileName        = FileName$
   EvalContext\ProcedureName   = ProcOrMacroName$
-  ;
-  CompilerIf #PBBReport
-    Protected SavedOPDTokenLine$ = OPDTokenLine$
-  CompilerEndIf
   ;
   ; 2. Initialize single-pass parser state and advance past the Procedure/Macro header identifier upfront
   *StringStartingAdr = @ProcCode\s
@@ -5469,10 +5236,6 @@ Procedure ListVariables(ProcOrMacroName$, *Result.VariableListings, TargetElemen
   EvalContext\PosInCode       = 0
   ClearMap(EvalContext\ProcVarsMap())
   ;
-  CompilerIf #PBBReport
-    OPDTokenLine$ = SavedOPDTokenLine$
-  CompilerEndIf
-  ;
   ; 4. Build CompleteList, Unused, Unprotected, CalledProcedures, and MissingElements:
   ForEach ProcVarsList()
     *Result\CompleteList + ProcVarsList()\DeclareLabel + #TAB$ + ProcVarsList()\DisplayName + #TAB$ +
@@ -5488,10 +5251,10 @@ Procedure ListVariables(ProcOrMacroName$, *Result.VariableListings, TargetElemen
 EndProcedure
 ;
 
-; IDE Options = PureBasic 6.41 (Windows - x64)
-; CursorPosition = 417
-; FirstLine = 260
-; Folding = +Ow3AYxHKAcBAiDA+
+; IDE Options = PureBasic 6.40 (Windows - x64)
+; CursorPosition = 3444
+; FirstLine = 2537
+; Folding = -ew3CbxHLA9
 ; EnableXP
 ; DPIAware
 ; UseMainFile = ..\..\PBBrowser.pb

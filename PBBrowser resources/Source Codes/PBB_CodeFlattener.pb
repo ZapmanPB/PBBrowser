@@ -39,20 +39,10 @@ Structure FT_GadgetsStruct
   ChkCleanSpaces.i
   ChkRewriteBinPaths.i
   ;
-  LblSecOutput.i
-  ChkClipboard.i
-  ChkSaveFile.i
-  StrOutFile.i
-  BtnBrowse.i
-  ChkOpenInIDE.i
+  Out.PBBTH_OutputGadgets
   ;
   BtnCancel.i
   BtnOK.i
-EndStructure
-;
-Structure FT_SkipRange
-  StartPos.i
-  EndPos.i
 EndStructure
 ;
 ; ===============================================================================
@@ -75,201 +65,104 @@ Procedure.s FT_BuildDefaultOutputFile()
   ProcedureReturn GetPathPart(BaseFile$) + FilePartSsExt(BaseFile$) + "_Standalone.pb"
 EndProcedure
 ;
-Procedure FT_ApplyTheme(*GD.FT_GadgetsStruct)
-  ;
-  ; Role: Applies PBBrowser's active color preset and fonts to the dialog and all its child gadgets.
-  ;
-  Protected *GadgetAddress.Integer, GadgetID
-  Protected GadgetList$ = ""
-  ;
-  *GadgetAddress = @*GD\LblSecContent
-  While *GadgetAddress <= @*GD\BtnOK
-    GadgetID = *GadgetAddress\i
-    If IsGadget(GadgetID)
-      GadgetList$ + Str(GadgetID) + ","
-    EndIf
-    *GadgetAddress + SizeOf(Integer)
-  Wend
-  ;
-  SetFontAndGadgetsColors(*GD\Window, InterfaceColorPresets(), GadgetList$)
-  ;
-  *GadgetAddress = @*GD\LblSecContent
-  While *GadgetAddress <= @*GD\BtnOK
-    GadgetID = *GadgetAddress\i
-    If IsGadget(GadgetID)
-      If GadgetID = *GD\LblSecContent Or GadgetID = *GD\LblSecOutput
-        SetGadgetColorEx(GadgetID, #PB_Gadget_FrontColor, GetPBBNumParameter("PBBTitleColor"))
-        SetGadgetFont(GadgetID, PBBTitleFont)
-      Else
-        SetGadgetFont(GadgetID, PBBAllGadgetsFont)
-      EndIf
-    EndIf
-    *GadgetAddress + SizeOf(Integer)
-  Wend
-EndProcedure
-;
 Procedure.i FT_UpdateWindowState(*GD.FT_GadgetsStruct)
   ;
   ; Role: Synchronizes dependent checkboxes (disabling file banners when all comments are erased,
   ;       and toggling file-output controls) and returns #True when validation is allowed.
   ;
-  Protected SaveEnabled, EraseCom, CanValidate
+  Protected CanValidate
   ;
-  EraseCom    = Bool(GetGadgetState(*GD\ChkEraseComments) = #PB_Checkbox_Checked)
-  SaveEnabled = Bool(GetGadgetState(*GD\ChkSaveFile) = #PB_Checkbox_Checked)
-  ;
-  DisableGadget(*GD\ChkFileBanners, EraseCom)
-  DisableGadget(*GD\StrOutFile, Bool(SaveEnabled = #False))
-  DisableGadget(*GD\BtnBrowse, Bool(SaveEnabled = #False))
-  DisableGadget(*GD\ChkOpenInIDE, Bool(SaveEnabled = #False Or FileSize(PureBasicProgAddr$) < 2))
-  ;
+  DisableGadget(*GD\ChkFileBanners, Bool(GetGadgetState(*GD\ChkEraseComments) = #PB_Checkbox_Checked))
   ; Path rewriting requires a target output directory; keep enabled whenever StrOutFile holds a path:
-  DisableGadget(*GD\ChkRewriteBinPaths, Bool(Trim(GetGadgetText(*GD\StrOutFile)) = ""))
-  ;
-  CanValidate = Bool(GetGadgetState(*GD\ChkClipboard) = #PB_Checkbox_Checked Or
-                     (SaveEnabled And Trim(GetGadgetText(*GD\StrOutFile)) <> ""))
-  DisableGadget(*GD\BtnOK, Bool(CanValidate = #False))
+  DisableGadget(*GD\ChkRewriteBinPaths, Bool(Trim(GetGadgetText(*GD\Out\StrOutFile)) = ""))
+  CanValidate = PBBTH_UpdateOutputControls(@*GD\Out, *GD\BtnOK, #True)
   ;
   ProcedureReturn CanValidate
 EndProcedure
 ;
 Procedure.i FlattenToolOptionsWindow(*Config.FT_ConfigStruct)
   ;
-  ; Role: Displays the themed modal configuration dialog for the Standalone Single-File Exporter.
+  ; Role: Displays the themed modal configuration dialog for the Standalone Single-File Exporter,
+  ;       persisting option flags in PBBrowser preferences via _FT_Flags.
   ; Output: Populates '*Config' and returns #True if validated, or #False if cancelled.
   ;
   Protected GD.FT_GadgetsStruct
   Protected WWidth = 540, WHeight = 410, Margins = 18, LineHeight = 22, ButtonHeight = 28
-  Protected OX, OY, ParentWindowID, YPos, InnerX, FullInnerW
-  Protected Event, CanValidate, Validated = #False
-  Protected DefaultOutFile$, PickedFile$
+  Protected YPos, InnerX = Margins + 8, FullInnerW = WWidth - Margins * 2 - 8
+  Protected Ev, CanValidate, Validated, DefFlags, SavedFlags
   ;
-  InnerX         = Margins + 8
-  FullInnerW     = WWidth - InnerX - Margins
-  DefaultOutFile$= FT_BuildDefaultOutputFile()
-  ParentWindowID = ComputeWinOrigins(@OX, @OY, WWidth, WHeight, GPBBGadgets\PBBWindow)
+  DefFlags = #FT_AddFileBanners | #FT_PruneDeadZones | #FT_RewriteBinPaths | #FT_OutSaveFile
+  If FileSize(PureBasicProgAddr$) >= 2 : DefFlags | #FT_OutOpenInIDE : EndIf
+  SavedFlags = PBBTH_PrefLong("_FT_Flags", DefFlags)
+  If (SavedFlags & (#FT_OutClipboard | #FT_OutSaveFile)) = 0 : SavedFlags | #FT_OutSaveFile : EndIf
   ;
-  DisablePBBWindow()
-  GD\Window = OpenWindow(#PB_Any, OX, OY, WWidth, WHeight, GetTextFromCatalogPB("FlattenToolTitle"),
-                         #PB_Window_SystemMenu | #PB_Window_Invisible, ParentWindowID)
+  GD\Window = PBBTH_OpenModalDialog(WWidth, WHeight, GetTextFromCatalogPB("FlattenToolTitle"))
   If GD\Window
-    ApplyDarkModeToWindow(GD\Window)
-    StickyWindow(GD\Window, 1)
-    ;
     ; --- Section 1: Code Content and Cleanup ---
     YPos                   = 14
     GD\LblSecContent       = TextGadget(#PB_Any, Margins, YPos, WWidth - Margins * 2, 20, GetTextFromCatalogPB("FT_SecContent"))
     YPos + 24
     GD\ChkFileBanners      = CheckBoxGadget(#PB_Any, InnerX, YPos, FullInnerW, LineHeight, GetTextFromCatalogPB("FT_AddFileBanners"))
-    SetGadgetState(GD\ChkFileBanners, #PB_Checkbox_Checked)
+    SetGadgetState(GD\ChkFileBanners, Bool(SavedFlags & #FT_AddFileBanners))
     YPos + 26
     GD\ChkPruneDeadZones   = CheckBoxGadget(#PB_Any, InnerX, YPos, FullInnerW, LineHeight, GetTextFromCatalogPB("FT_PruneDeadZones"))
-    SetGadgetState(GD\ChkPruneDeadZones, #PB_Checkbox_Checked)
+    SetGadgetState(GD\ChkPruneDeadZones, Bool(SavedFlags & #FT_PruneDeadZones))
     YPos + 26
     GD\ChkPruneUnused      = CheckBoxGadget(#PB_Any, InnerX, YPos, FullInnerW, LineHeight, GetTextFromCatalogPB("FT_PruneUnused"))
+    SetGadgetState(GD\ChkPruneUnused, Bool(SavedFlags & #FT_PruneUnused))
     YPos + 26
     GD\ChkEraseComments    = CheckBoxGadget(#PB_Any, InnerX, YPos, FullInnerW, LineHeight, GetTextFromCatalogPB("FT_EraseComments"))
+    SetGadgetState(GD\ChkEraseComments, Bool(SavedFlags & #FT_EraseComments))
     YPos + 26
     GD\ChkCleanSpaces      = CheckBoxGadget(#PB_Any, InnerX, YPos, FullInnerW, LineHeight, GetTextFromCatalogPB("FT_CleanSpaces"))
+    SetGadgetState(GD\ChkCleanSpaces, Bool(SavedFlags & #FT_CleanSpaces))
     YPos + 26
     GD\ChkRewriteBinPaths  = CheckBoxGadget(#PB_Any, InnerX, YPos, FullInnerW, LineHeight, GetTextFromCatalogPB("FT_RewriteBinPaths"))
-    SetGadgetState(GD\ChkRewriteBinPaths, #PB_Checkbox_Checked)
+    SetGadgetState(GD\ChkRewriteBinPaths, Bool(SavedFlags & #FT_RewriteBinPaths))
     ;
     ; --- Section 2: Output Destination ---
-    YPos                   = YPos + 34
-    GD\LblSecOutput        = TextGadget(#PB_Any, Margins, YPos, WWidth - Margins * 2, 20, GetTextFromCatalogPB("FT_SecOutput"))
-    YPos + 24
-    GD\ChkClipboard        = CheckBoxGadget(#PB_Any, InnerX, YPos, FullInnerW, LineHeight, GetTextFromCatalogPB("ST_CopyClipboard"))
-    YPos + 26
-    GD\ChkSaveFile         = CheckBoxGadget(#PB_Any, InnerX, YPos, FullInnerW, LineHeight, GetTextFromCatalogPB("ST_SaveToFile"))
-    SetGadgetState(GD\ChkSaveFile, #PB_Checkbox_Checked)
-    YPos + 26
-    GD\StrOutFile          = StringGadget(#PB_Any, InnerX + 18, YPos, FullInnerW - 54, 24, DefaultOutFile$)
-    GD\BtnBrowse           = ButtonGadget(#PB_Any, InnerX + FullInnerW - 30, YPos, 30, 24, "...")
-    YPos + 28
-    GD\ChkOpenInIDE        = CheckBoxGadget(#PB_Any, InnerX + 18, YPos, FullInnerW - 18, LineHeight, GetTextFromCatalogPB("FT_OpenInIDE"))
-    SetGadgetState(GD\ChkOpenInIDE, Bool(FileSize(PureBasicProgAddr$) >= 2))
+    YPos = PBBTH_CreateOutputSection(@GD\Out, Margins, WWidth, YPos, "FT_SecOutput", "FT_OpenInIDE",
+                                     FT_BuildDefaultOutputFile(), Bool(SavedFlags & #FT_OutClipboard), Bool(SavedFlags & #FT_OutSaveFile),
+                                     Bool((SavedFlags & #FT_OutOpenInIDE) And FileSize(PureBasicProgAddr$) >= 2), LineHeight)
     ;
     ; --- Bottom Action Buttons ---
     YPos         = WHeight - ButtonHeight - 14
     GD\BtnCancel = ButtonGadget(#PB_Any, WWidth - Margins - 210, YPos, 100, ButtonHeight, GetTextFromCatalogPB("Cancel"))
     GD\BtnOK     = ButtonGadget(#PB_Any, WWidth - Margins - 100, YPos, 100, ButtonHeight, GetTextFromCatalogPB("OK"), #PB_Button_Default)
     ;
-    FT_ApplyTheme(@GD)
+    PBBTH_ApplyDialogTheme(GD\Window, @GD\LblSecContent, @GD\BtnOK, GD\LblSecContent, GD\Out\LblSecOutput)
     CanValidate = FT_UpdateWindowState(@GD)
-    AddKeyboardShortcut(GD\Window, #PB_Shortcut_Return, 100)
-    AddKeyboardShortcut(GD\Window, #PB_Shortcut_Escape, 101)
-    ClearKeyboardBuffer(GD\Window)
-    HideWindow(GD\Window, #False)
+    PBBTH_ShowModalDialog(GD\Window)
     ;
     Repeat
-      Event = WaitWindowEvent()
-      If EventWindow() <> GD\Window
-        SetActiveWindow(GD\Window)
-      Else
-        Select Event
-          Case #PB_Event_CloseWindow
-            Break
-            ;
-          Case #PB_Event_Menu
-            Select EventMenu()
-              Case 100
-                If CanValidate : Validated = #True : EndIf
-              Case 101
-                Break
-            EndSelect
-            ;
-          Case #PB_Event_Gadget
-            Select EventGadget()
-              Case GD\BtnOK
-                If CanValidate : Validated = #True : EndIf
-              Case GD\BtnCancel
-                Break
-              Case GD\BtnBrowse
-                PickedFile$ = SaveFileRequester(GetTextFromCatalogPB("FlattenToolTitle"),
-                                                GetGadgetText(GD\StrOutFile),
-                                                GetTextFromCatalogPB("FT_FileFilter"), 0)
-                If PickedFile$ <> ""
-                  If GetExtensionPart(PickedFile$) = "" And SelectedFilePattern() = 0
-                    PickedFile$ + ".pb"
-                  EndIf
-                  SetGadgetText(GD\StrOutFile, PickedFile$)
-                EndIf
-            EndSelect
-            CanValidate = FT_UpdateWindowState(@GD)
-        EndSelect
-        ;
-        If Validated
-          ClearStructure(*Config, FT_ConfigStruct)
-          *Config\OutputFile = Trim(GetGadgetText(GD\StrOutFile))
-          If GetGadgetState(GD\ChkFileBanners) = #PB_Checkbox_Checked And
-             GetGadgetState(GD\ChkEraseComments) = #PB_Checkbox_Unchecked
-            *Config\Flags | #FT_AddFileBanners
-          EndIf
-          If GetGadgetState(GD\ChkPruneDeadZones) = #PB_Checkbox_Checked  : *Config\Flags | #FT_PruneDeadZones  : EndIf
-          If GetGadgetState(GD\ChkPruneUnused) = #PB_Checkbox_Checked     : *Config\Flags | #FT_PruneUnused     : EndIf
-          If GetGadgetState(GD\ChkEraseComments) = #PB_Checkbox_Checked   : *Config\Flags | #FT_EraseComments   : EndIf
-          If GetGadgetState(GD\ChkCleanSpaces) = #PB_Checkbox_Checked     : *Config\Flags | #FT_CleanSpaces     : EndIf
-          If GetGadgetState(GD\ChkRewriteBinPaths) = #PB_Checkbox_Checked And *Config\OutputFile <> ""
-            *Config\Flags | #FT_RewriteBinPaths
-          EndIf
-          If GetGadgetState(GD\ChkClipboard) = #PB_Checkbox_Checked       : *Config\Flags | #FT_OutClipboard    : EndIf
-          If GetGadgetState(GD\ChkSaveFile) = #PB_Checkbox_Checked
-            *Config\Flags | #FT_OutSaveFile
-            If GetGadgetState(GD\ChkOpenInIDE) = #PB_Checkbox_Checked
-              *Config\Flags | #FT_OutOpenInIDE
-            EndIf
-          EndIf
-          Break
-        EndIf
-      EndIf ; EndIf EventWindow() = GD\Window
+      Ev = PBBTH_PollModalDialog(GD\Window, GD\BtnOK, GD\BtnCancel, CanValidate)
+      If Ev = -1 Or Ev = -2 : Validated = Bool(Ev = -2) : Break : EndIf
+      If Ev = GD\Out\BtnBrowse : PBBTH_BrowseOutputFile(GD\Out\StrOutFile, "FlattenToolTitle", "FT_FileFilter") : EndIf
+      CanValidate = FT_UpdateWindowState(@GD)
     ForEver
-    ;
-    ClearKeyboardBuffer(GD\Window)
-    CloseWindow(GD\Window)
+    If Validated
+      ClearStructure(*Config, FT_ConfigStruct)
+      *Config\OutputFile = Trim(GetGadgetText(GD\Out\StrOutFile))
+      If GetGadgetState(GD\ChkFileBanners) = #PB_Checkbox_Checked And GetGadgetState(GD\ChkEraseComments) = #PB_Checkbox_Unchecked
+        *Config\Flags | #FT_AddFileBanners
+      EndIf
+      If GetGadgetState(GD\ChkPruneDeadZones) = #PB_Checkbox_Checked  : *Config\Flags | #FT_PruneDeadZones  : EndIf
+      If GetGadgetState(GD\ChkPruneUnused) = #PB_Checkbox_Checked     : *Config\Flags | #FT_PruneUnused     : EndIf
+      If GetGadgetState(GD\ChkEraseComments) = #PB_Checkbox_Checked   : *Config\Flags | #FT_EraseComments   : EndIf
+      If GetGadgetState(GD\ChkCleanSpaces) = #PB_Checkbox_Checked     : *Config\Flags | #FT_CleanSpaces     : EndIf
+      If GetGadgetState(GD\ChkRewriteBinPaths) = #PB_Checkbox_Checked And *Config\OutputFile <> "" : *Config\Flags | #FT_RewriteBinPaths : EndIf
+      If GetGadgetState(GD\Out\ChkClipboard) = #PB_Checkbox_Checked   : *Config\Flags | #FT_OutClipboard    : EndIf
+      If GetGadgetState(GD\Out\ChkSaveFile) = #PB_Checkbox_Checked
+        *Config\Flags | #FT_OutSaveFile
+        If GetGadgetState(GD\Out\ChkOpen) = #PB_Checkbox_Checked : *Config\Flags | #FT_OutOpenInIDE : EndIf
+      EndIf
+      SavedFlags = *Config\Flags
+      If GetGadgetState(GD\ChkFileBanners) = #PB_Checkbox_Checked : SavedFlags | #FT_AddFileBanners : EndIf
+      If GetGadgetState(GD\Out\ChkOpen) = #PB_Checkbox_Checked    : SavedFlags | #FT_OutOpenInIDE   : EndIf
+      PBBTH_PrefLong("_FT_Flags", SavedFlags, #True)
+    EndIf
+    PBBTH_CloseModalDialog(GD\Window)
   EndIf
-  ;
-  EnablePBBWindow()
   ProcedureReturn Validated
 EndProcedure
 ;}
@@ -279,7 +172,7 @@ EndProcedure
 ; ===============================================================================
 ;- Skip-interval builder and segment stream rewriter
 ;{
-Procedure FT_AddExpandedSkipRange(*Buf.String, IDELimitPos, StartPos, EndPos, List RawRanges.FT_SkipRange())
+Procedure FT_AddExpandedSkipRange(*Buf.String, IDELimitPos, StartPos, EndPos, List RawRanges.PBBTH_IntRange())
   ;
   ; Role: Expands [StartPos, EndPos] to clean statement boundaries while preserving required ':' or #CR
   ;       separators between any surviving statements on the left and right of the skipped span.
@@ -369,9 +262,6 @@ Procedure.i FT_CanPruneTopLevelVarDecl(Decl$, FileName$, ModuleID)
     ProcedureReturn #True
   EndIf
   ;
-  CompilerIf #PBBReport
-    Protected SavedOPDTokenLine$ = OPDTokenLine$
-  CompilerEndIf
   PushListPosition(ElementList())
   Repeat
     Idx + 1
@@ -397,14 +287,11 @@ Procedure.i FT_CanPruneTopLevelVarDecl(Decl$, FileName$, ModuleID)
     EndIf
   ForEver
   PopListPosition(ElementList())
-  CompilerIf #PBBReport
-    OPDTokenLine$ = SavedOPDTokenLine$
-  CompilerEndIf
   ;
   ProcedureReturn CanPrune
 EndProcedure
 ;
-Procedure FT_BuildFileSkipRanges(FileName$, Flags, List MergedRanges.FT_SkipRange())
+Procedure FT_BuildFileSkipRanges(FileName$, Flags, List MergedRanges.PBBTH_IntRange())
   ;
   ; Role: Builds a flat, sorted, non-overlapping list of 1-based character intervals to omit
   ;       from 'FileName$' (combining inactive DeadZones() and unused AST elements + orphan Declares).
@@ -412,7 +299,7 @@ Procedure FT_BuildFileSkipRanges(FileName$, Flags, List MergedRanges.FT_SkipRang
   Protected *Buf.String = GetPointedCodeFromFile(FileName$, #False)
   Protected *SavedElem
   Protected IDELimitPos, ElemType, ModID, CanPruneElem
-  Protected NewList RawRanges.FT_SkipRange()
+  Protected NewList RawRanges.PBBTH_IntRange()
   Protected NewList CEDList.CED_Structure()
   ;
   ClearList(MergedRanges())
@@ -480,21 +367,10 @@ Procedure FT_BuildFileSkipRanges(FileName$, Flags, List MergedRanges.FT_SkipRang
   EndIf
   ;
   ; 3. Sort and coalesce overlapping or adjacent intervals for O(1) streaming jumps:
-  If ListSize(RawRanges()) > 0
-    SortStructuredList(RawRanges(), #PB_Sort_Ascending, OffsetOf(FT_SkipRange\StartPos), #PB_Integer)
-    ForEach RawRanges()
-      If ListSize(MergedRanges()) = 0 Or RawRanges()\StartPos > MergedRanges()\EndPos + 1
-        AddElement(MergedRanges())
-        MergedRanges()\StartPos = RawRanges()\StartPos
-        MergedRanges()\EndPos   = RawRanges()\EndPos
-      ElseIf RawRanges()\EndPos > MergedRanges()\EndPos
-        MergedRanges()\EndPos = RawRanges()\EndPos
-      EndIf
-    Next
-  EndIf
+  PBBTH_MergeIntRanges(RawRanges(), MergedRanges(), #True)
 EndProcedure
 ;
-Procedure.s FT_ProcessSegment(FileName$, StartPos, EndPos, Flags, OutRefFile$, Map ActiveIncludePaths.s(), List SkipRanges.FT_SkipRange())
+Procedure.s FT_ProcessSegment(FileName$, StartPos, EndPos, Flags, OutRefFile$, Map ActiveIncludePaths.s(), List SkipRanges.PBBTH_IntRange())
   ;
   ; Role: Streams slice [StartPos, EndPos] of 'FileName$' in a single pointer pass:
   ;       - Jumps over merged SkipRanges() (DeadZones and unused elements) in O(1),
@@ -518,10 +394,6 @@ Procedure.s FT_ProcessSegment(FileName$, StartPos, EndPos, Flags, OutRefFile$, M
   If StartPos > EndPos
     ProcedureReturn ""
   EndIf
-  ;
-  CompilerIf #PBBReport
-    Protected SavedOPDTokenLine$ = OPDTokenLine$
-  CompilerEndIf
   ;
   IsIncludedFile = Bool(LCase(FileName$) <> LCase(PBBFicPrincipalPB$))
   If FindMapElement(ActiveIncludePaths(), LCase(FileName$))
@@ -688,10 +560,6 @@ Procedure.s FT_ProcessSegment(FileName$, StartPos, EndPos, Flags, OutRefFile$, M
     OutChunk$ + PeekS(*CopyStart, ComputeLenFromChars(*CopyStart, *Char))
   EndIf
   ;
-  CompilerIf #PBBReport
-    OPDTokenLine$ = SavedOPDTokenLine$
-  CompilerEndIf
-  ;
   ProcedureReturn Trim(OutChunk$, #CR$)
 EndProcedure
 ;}
@@ -702,7 +570,7 @@ EndProcedure
 ;- Main flattening pipeline and tool registration
 ;{
 Structure FT_FileSkipCache
-  List Ranges.FT_SkipRange()
+  List Ranges.PBBTH_IntRange()
 EndStructure
 ;
 Procedure.s FT_BuildMainFooter(MainFile$, Flags, OutRefFile$)
@@ -837,16 +705,10 @@ Procedure FlattenProjectTool()
   ;       flattened .pb source, and dispatches it to the clipboard, disk, and/or PureBasic IDE.
   ;
   Protected Config.FT_ConfigStruct
-  Protected WGadget, SavedOK
-  Protected Output$, ConfirmMsg$ = ""
+  Protected WGadget, Output$
   ;
-  If PBBFicPrincipalPB$ = "" Or ListSize(PBB_FileListing()) = 0
-    AlertInPBBWindow(GetTextFromCatalogPB("NoElementFound"))
+  If PBBTH_EnsureProjectReady() = #False
     ProcedureReturn #False
-  EndIf
-  ;
-  If ExplorationState < #ExplorationState_Completed
-    ManagePBBBackgroundTasks(#BackgroundExplorationHasPriority)
   EndIf
   ;
   If FlattenToolOptionsWindow(@Config) = #False
@@ -867,50 +729,19 @@ Procedure FlattenProjectTool()
   EndIf
   EnablePBBWindow()
   ;
-  If Output$ = ""
-    AlertInPBBWindow(GetTextFromCatalogPB("NoElementFound"))
-    ProcedureReturn #False
-  EndIf
-  ;
-  If Config\Flags & #FT_OutClipboard
-    SetClipboardText(Output$)
-  EndIf
-  ;
-  If Config\Flags & #FT_OutSaveFile
-    CreatePathFolders(Config\OutputFile)
-    SavedOK = TexteDansFichier(Config\OutputFile, Output$, #PB_UTF8, 0, 1)
-    If SavedOK = 0
-      AlertInPBBWindow(GetTextFromCatalogPB("ErrorWithFile") + " " + Config\OutputFile)
-      ProcedureReturn #False
-    ElseIf (Config\Flags & #FT_OutOpenInIDE) And FileSize(PureBasicProgAddr$) >= 2
-      RunProgram(#DOUBLEQUOTE$ + PureBasicProgAddr$ + #DOUBLEQUOTE$,
-                 #DOUBLEQUOTE$ + Config\OutputFile + #DOUBLEQUOTE$,
-                 GetPathPart(Config\OutputFile))
-      ProcedureReturn #True
-    EndIf
-  EndIf
-  ;
-  If (Config\Flags & #FT_OutClipboard) And SavedOK
-    ConfirmMsg$ = ReplaceString(GetTextFromCatalogPB("ST_DoneBoth"), "%1", Config\OutputFile)
-  ElseIf SavedOK
-    ConfirmMsg$ = ReplaceString(GetTextFromCatalogPB("ST_DoneSaved"), "%1", Config\OutputFile)
-  ElseIf Config\Flags & #FT_OutClipboard
-    ConfirmMsg$ = GetTextFromCatalogPB("ST_DoneClipboard")
-  EndIf
-  ;
-  If ConfirmMsg$ <> ""
-    AlertInPBBWindow(ConfirmMsg$, GetTextFromCatalogPB("FlattenToolTitle"))
-  EndIf
-  ;
-  ProcedureReturn #True
+  ProcedureReturn PBBTH_DispatchToolOutput(Output$, GetTextFromCatalogPB("FlattenToolTitle"),
+                                           Bool(Config\Flags & #FT_OutClipboard),
+                                           Bool(Config\Flags & #FT_OutSaveFile),
+                                           Config\OutputFile,
+                                           Bool(Config\Flags & #FT_OutOpenInIDE))
 EndProcedure
 ;
 RegisterCustomTool("InCatalog:FlattenToolTitle", "InCatalog:FlattenToolEx", @FlattenProjectTool(), 0)
 ;}
-; IDE Options = PureBasic 6.41 (Windows - x64)
-; CursorPosition = 495
-; FirstLine = 195
-; Folding = j---
+; IDE Options = PureBasic 6.40 (Windows - x64)
+; CursorPosition = 567
+; FirstLine = 459
+; Folding = z--
 ; EnableXP
 ; DPIAware
 ; UseMainFile = ..\..\PBBrowser.pb

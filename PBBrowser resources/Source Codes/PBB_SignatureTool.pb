@@ -52,12 +52,7 @@ Structure ST_GadgetsStruct
   ChkGlobalShared.i
   ChkVarIssues.i
   ;
-  LblSecOutput.i
-  ChkClipboard.i
-  ChkSaveFile.i
-  StrOutFile.i
-  BtnBrowse.i
-  ChkOpenFile.i
+  Out.PBBTH_OutputGadgets
   ;
   BtnCancel.i
   BtnOK.i
@@ -79,11 +74,6 @@ Structure ST_ProcEntry
   UsageParents.s
   UsageChildren.s
   OOE_UsagePos.s
-EndStructure
-;
-Structure ST_RangeItem
-  StartPos.i
-  EndPos.i
 EndStructure
 ;
 Structure ST_CommentBlock
@@ -131,91 +121,39 @@ Procedure.s ST_BuildDefaultOutputFile(ScopeFile$, UseProcedureKw = #False)
   ProcedureReturn GetPathPart(BaseFile$) + FilePartSsExt(BaseFile$) + "_Declares.pb"
 EndProcedure
 ;
-Procedure ST_ApplyTheme(*GD.ST_GadgetsStruct)
-  ;
-  ; Role: Applies PBBrowser's active color preset and fonts to the dialog and all its child
-  ;       gadgets via SetFontAndGadgetsColors() followed by section-header font/color overrides.
-  ;
-  Protected *GadgetAddress.Integer, GadgetID
-  Protected GadgetList$ = ""
-  ;
-  *GadgetAddress = @*GD\LblSecScope
-  While *GadgetAddress <= @*GD\BtnOK
-    GadgetID = *GadgetAddress\i
-    If IsGadget(GadgetID)
-      GadgetList$ + Str(GadgetID) + ","
-    EndIf
-    *GadgetAddress + SizeOf(Integer)
-  Wend
-  ;
-  SetFontAndGadgetsColors(*GD\Window, InterfaceColorPresets(), GadgetList$)
-  ;
-  ; Override the default preset font with PBBrowser's configured fonts and highlight section headers:
-  *GadgetAddress = @*GD\LblSecScope
-  While *GadgetAddress <= @*GD\BtnOK
-    GadgetID = *GadgetAddress\i
-    If IsGadget(GadgetID)
-      If GadgetID = *GD\LblSecScope Or GadgetID = *GD\LblSecFormat Or
-         GadgetID = *GD\LblSecMeta  Or GadgetID = *GD\LblSecOutput
-        SetGadgetColorEx(GadgetID, #PB_Gadget_FrontColor, GetPBBNumParameter("PBBTitleColor"))
-        SetGadgetFont(GadgetID, PBBTitleFont)
-      Else
-        SetGadgetFont(GadgetID, PBBAllGadgetsFont)
-      EndIf
-    EndIf
-    *GadgetAddress + SizeOf(Integer)
-  Wend
-EndProcedure
-;
 Procedure.i ST_UpdateWindowState(*GD.ST_GadgetsStruct)
   ;
   ; Role: Enforces cross-option dependencies (disabling standalone file comments when alphabetical
   ;       sorting breaks file linearity, toggling file output controls, and guarding OK validation).
   ; Output: Returns #True when at least one valid output destination is active, #False otherwise.
   ;
-  Protected SaveEnabled, CanValidate
+  Protected CanValidate
   ;
   DisableGadget(*GD\ChkStandaloneComments, Bool(GetGadgetState(*GD\OptSortAlpha) <> 0))
-  ;
-  SaveEnabled = Bool(GetGadgetState(*GD\ChkSaveFile) = #PB_Checkbox_Checked)
-  DisableGadget(*GD\StrOutFile, Bool(SaveEnabled = #False))
-  DisableGadget(*GD\BtnBrowse, Bool(SaveEnabled = #False))
-  DisableGadget(*GD\ChkOpenFile, Bool(SaveEnabled = #False))
-  ;
-  CanValidate = Bool(GetGadgetState(*GD\ChkClipboard) = #PB_Checkbox_Checked Or
-                     (SaveEnabled And Trim(GetGadgetText(*GD\StrOutFile)) <> ""))
-  DisableGadget(*GD\BtnOK, Bool(CanValidate = #False))
+  CanValidate = PBBTH_UpdateOutputControls(@*GD\Out, *GD\BtnOK)
   ;
   ProcedureReturn CanValidate
 EndProcedure
 ;
 Procedure.i SignatureToolOptionsWindow(*Config.ST_ConfigStruct)
   ;
-  ; Role: Displays the themed modal dialog for the procedure signature generator, dynamically
-  ;       adapting the file selector, output suffix, and extension to the active options.
+  ; Role: Displays the themed modal dialog for the procedure signature generator, persisting
+  ;       option flags via _ST_Flags and adapting the default output path to active options.
   ; Output: Populates '*Config' and returns #True if validated, or #False if cancelled.
   ;
   Protected GD.ST_GadgetsStruct
   Protected WWidth = 540, WHeight = 520, Margins = 18, LineHeight = 22, ButtonHeight = 28
-  Protected OX, OY, ParentWindowID, YPos, InnerX, FullInnerW
-  Protected FileCount, ScopeIdx, UseProcKw, Event, EventGadget, CanValidate, Validated = #False
-  Protected AutoOutFile$, NewAutoOutFile$, CurrentOutFile$, PickedFile$
-  ;
-  FileCount = ListSize(PBB_FileListing())
+  Protected YPos, InnerX = Margins + 8, FullInnerW = WWidth - Margins * 2 - 8
+  Protected FileCount = ListSize(PBB_FileListing()), ScopeIdx, UseProcKw, Ev, CanValidate, Validated, SavedFlags
+  Protected AutoOutFile$, NewAutoOutFile$, CurrentOutFile$
   Protected Dim ScopeFiles$(FileCount)
   ;
-  InnerX         = Margins + 8
-  FullInnerW     = WWidth - InnerX - Margins
-  AutoOutFile$   = ST_BuildDefaultOutputFile("", #False)
-  ParentWindowID = ComputeWinOrigins(@OX, @OY, WWidth, WHeight, GPBBGadgets\PBBWindow)
+  SavedFlags = PBBTH_PrefLong("_ST_Flags", #ST_ExcludeModules | #ST_KeepHeaderComments | #ST_OutClipboard | #ST_OutOpenFile)
+  If (SavedFlags & (#ST_OutClipboard | #ST_OutSaveFile)) = 0 : SavedFlags | #ST_OutClipboard : EndIf
+  AutoOutFile$ = ST_BuildDefaultOutputFile("", Bool(SavedFlags & #ST_KeepProcKeyword))
   ;
-  DisablePBBWindow()
-  GD\Window = OpenWindow(#PB_Any, OX, OY, WWidth, WHeight, GetTextFromCatalogPB("SignatureToolTitle"),
-                         #PB_Window_SystemMenu | #PB_Window_Invisible, ParentWindowID)
+  GD\Window = PBBTH_OpenModalDialog(WWidth, WHeight, GetTextFromCatalogPB("SignatureToolTitle"))
   If GD\Window
-    ApplyDarkModeToWindow(GD\Window)
-    StickyWindow(GD\Window, 1)
-    ;
     ; --- Section 1: Scope and Ordering ---
     YPos           = 14
     GD\LblSecScope = TextGadget(#PB_Any, Margins, YPos, WWidth - Margins * 2, 20, GetTextFromCatalogPB("ST_SecScope"))
@@ -223,7 +161,6 @@ Procedure.i SignatureToolOptionsWindow(*Config.ST_ConfigStruct)
     GD\LblScope    = TextGadget(#PB_Any, InnerX, YPos + 3, 125, LineHeight, GetTextFromCatalogPB("ST_TargetFiles"))
     GD\CmbScope    = ComboBoxGadget(#PB_Any, InnerX + 128, YPos, FullInnerW - 128, 24)
     AddGadgetItem(GD\CmbScope, -1, GetTextFromCatalogPB("ST_AllProjectFiles"))
-    ScopeIdx = 0
     ForEach PBB_FileListing()
       ScopeIdx + 1
       ScopeFiles$(ScopeIdx) = PBB_FileListing()\FileName$
@@ -235,10 +172,10 @@ Procedure.i SignatureToolOptionsWindow(*Config.ST_ConfigStruct)
     YPos + 30
     GD\OptSortSource     = OptionGadget(#PB_Any, InnerX, YPos, 270, LineHeight, GetTextFromCatalogPB("ST_SortSource"))
     GD\OptSortAlpha      = OptionGadget(#PB_Any, InnerX + 275, YPos, FullInnerW - 275, LineHeight, GetTextFromCatalogPB("ST_SortAlpha"))
-    SetGadgetState(GD\OptSortSource, 1)
+    If SavedFlags & #ST_SortAlpha : SetGadgetState(GD\OptSortAlpha, 1) : Else : SetGadgetState(GD\OptSortSource, 1) : EndIf
     YPos + 26
     GD\ChkExcludeModules = CheckBoxGadget(#PB_Any, InnerX, YPos, FullInnerW, LineHeight, GetTextFromCatalogPB("ST_ExcludeModules"))
-    SetGadgetState(GD\ChkExcludeModules, #PB_Checkbox_Checked)
+    SetGadgetState(GD\ChkExcludeModules, Bool(SavedFlags & #ST_ExcludeModules))
     ;
     ; --- Section 2: Signature and Comments ---
     YPos + 34
@@ -248,150 +185,94 @@ Procedure.i SignatureToolOptionsWindow(*Config.ST_ConfigStruct)
     YPos + 23
     GD\OptKwDeclare          = OptionGadget(#PB_Any, InnerX, YPos, 270, LineHeight, GetTextFromCatalogPB("ST_UseDeclare"))
     GD\OptKwProcedure        = OptionGadget(#PB_Any, InnerX + 275, YPos, FullInnerW - 275, LineHeight, GetTextFromCatalogPB("ST_KeepProcedure"))
-    SetGadgetState(GD\OptKwDeclare, 1)
+    If SavedFlags & #ST_KeepProcKeyword : SetGadgetState(GD\OptKwProcedure, 1) : Else : SetGadgetState(GD\OptKwDeclare, 1) : EndIf
     YPos + 26
     GD\ChkHeaderComments     = CheckBoxGadget(#PB_Any, InnerX, YPos, FullInnerW, LineHeight, GetTextFromCatalogPB("ST_KeepHeaderCom"))
-    SetGadgetState(GD\ChkHeaderComments, #PB_Checkbox_Checked)
+    SetGadgetState(GD\ChkHeaderComments, Bool(SavedFlags & #ST_KeepHeaderComments))
     YPos + 26
     GD\ChkStandaloneComments = CheckBoxGadget(#PB_Any, InnerX, YPos, FullInnerW, LineHeight, GetTextFromCatalogPB("ST_KeepStandaloneCom"))
+    SetGadgetState(GD\ChkStandaloneComments, Bool(SavedFlags & #ST_KeepStandaloneCom))
     ;
     ; --- Section 3: Analysis Annotations ---
     YPos + 34
     GD\LblSecMeta      = TextGadget(#PB_Any, Margins, YPos, WWidth - Margins * 2, 20, GetTextFromCatalogPB("ST_SecMeta"))
     YPos + 23
     GD\ChkCallGraph    = CheckBoxGadget(#PB_Any, InnerX, YPos, FullInnerW, LineHeight, GetTextFromCatalogPB("ST_AnnotateCalls"))
+    SetGadgetState(GD\ChkCallGraph, Bool(SavedFlags & #ST_AnnotateCallGraph))
     YPos + 26
     GD\ChkGlobalShared = CheckBoxGadget(#PB_Any, InnerX, YPos, FullInnerW, LineHeight, GetTextFromCatalogPB("ST_AnnotateGlobals"))
+    SetGadgetState(GD\ChkGlobalShared, Bool(SavedFlags & #ST_AnnotateGlobals))
     YPos + 26
     GD\ChkVarIssues    = CheckBoxGadget(#PB_Any, InnerX, YPos, FullInnerW, LineHeight, GetTextFromCatalogPB("ST_AnnotateVarIssues"))
+    SetGadgetState(GD\ChkVarIssues, Bool(SavedFlags & #ST_AnnotateVarIssues))
     ;
     ; --- Section 4: Output Destination ---
-    YPos + 34
-    GD\LblSecOutput = TextGadget(#PB_Any, Margins, YPos, WWidth - Margins * 2, 20, GetTextFromCatalogPB("ST_SecOutput"))
-    YPos + 23
-    GD\ChkClipboard = CheckBoxGadget(#PB_Any, InnerX, YPos, FullInnerW, LineHeight, GetTextFromCatalogPB("ST_CopyClipboard"))
-    SetGadgetState(GD\ChkClipboard, #PB_Checkbox_Checked)
-    YPos + 26
-    GD\ChkSaveFile  = CheckBoxGadget(#PB_Any, InnerX, YPos, FullInnerW, LineHeight, GetTextFromCatalogPB("ST_SaveToFile"))
-    YPos + 26
-    GD\StrOutFile   = StringGadget(#PB_Any, InnerX + 18, YPos, FullInnerW - 54, 24, AutoOutFile$)
-    GD\BtnBrowse    = ButtonGadget(#PB_Any, InnerX + FullInnerW - 30, YPos, 30, 24, "...")
-    YPos + 28
-    GD\ChkOpenFile  = CheckBoxGadget(#PB_Any, InnerX + 18, YPos, FullInnerW - 18, LineHeight, GetTextFromCatalogPB("ST_OpenAfterSave"))
-    SetGadgetState(GD\ChkOpenFile, #PB_Checkbox_Checked)
+    YPos = PBBTH_CreateOutputSection(@GD\Out, Margins, WWidth, YPos, "ST_SecOutput", "ST_OpenAfterSave",
+                                     AutoOutFile$, Bool(SavedFlags & #ST_OutClipboard), Bool(SavedFlags & #ST_OutSaveFile),
+                                     Bool(SavedFlags & #ST_OutOpenFile), LineHeight)
     ;
     ; --- Bottom Action Buttons ---
     YPos         = WHeight - ButtonHeight - 14
     GD\BtnCancel = ButtonGadget(#PB_Any, WWidth - Margins - 210, YPos, 100, ButtonHeight, GetTextFromCatalogPB("Cancel"))
     GD\BtnOK     = ButtonGadget(#PB_Any, WWidth - Margins - 100, YPos, 100, ButtonHeight, GetTextFromCatalogPB("OK"), #PB_Button_Default)
     ;
-    ST_ApplyTheme(@GD)
+    PBBTH_ApplyDialogTheme(GD\Window, @GD\LblSecScope, @GD\BtnOK, GD\LblSecScope, GD\LblSecFormat, GD\LblSecMeta, GD\Out\LblSecOutput)
     CanValidate = ST_UpdateWindowState(@GD)
-    AddKeyboardShortcut(GD\Window, #PB_Shortcut_Return, 100)
-    AddKeyboardShortcut(GD\Window, #PB_Shortcut_Escape, 101)
-    ClearKeyboardBuffer(GD\Window)
-    HideWindow(GD\Window, #False)
+    PBBTH_ShowModalDialog(GD\Window)
     ;
     Repeat
-      Event = WaitWindowEvent()
-      If EventWindow() <> GD\Window
-        SetActiveWindow(GD\Window)
-      Else
-        Select Event
-          Case #PB_Event_CloseWindow
-            Break
-            ;
-          Case #PB_Event_Menu
-            Select EventMenu()
-              Case 100
-                If CanValidate
-                  Validated = #True
-                EndIf
-              Case 101
-                Break
-            EndSelect
-            ;
-          Case #PB_Event_Gadget
-            EventGadget = EventGadget()
-            Select EventGadget
-              Case GD\BtnOK
-                If CanValidate
-                  Validated = #True
-                EndIf
-              Case GD\BtnCancel
-                Break
-              Case GD\CmbScope, GD\OptKwDeclare, GD\OptKwProcedure
-                ; Synchronize default output path (or toggle .pb/.txt extension on a custom user path):
-                ScopeIdx       = GetGadgetState(GD\CmbScope)
-                UseProcKw      = Bool(GetGadgetState(GD\OptKwProcedure) <> 0)
-                CurrentOutFile$ = GetGadgetText(GD\StrOutFile)
-                If ScopeIdx >= 0 And ScopeIdx <= FileCount
-                  NewAutoOutFile$ = ST_BuildDefaultOutputFile(ScopeFiles$(ScopeIdx), UseProcKw)
-                  If CurrentOutFile$ = AutoOutFile$ Or Trim(CurrentOutFile$) = ""
-                    If CurrentOutFile$ <> NewAutoOutFile$
-                      SetGadgetText(GD\StrOutFile, NewAutoOutFile$)
-                    EndIf
-                  ElseIf EventGadget = GD\OptKwDeclare
-                    SetGadgetText(GD\StrOutFile, ChangeFileExtension(CurrentOutFile$, "pb"))
-                  ElseIf EventGadget = GD\OptKwProcedure
-                    SetGadgetText(GD\StrOutFile, ChangeFileExtension(CurrentOutFile$, "txt"))
-                  EndIf
-                  AutoOutFile$ = NewAutoOutFile$
-                EndIf
-              Case GD\BtnBrowse
-                UseProcKw   = Bool(GetGadgetState(GD\OptKwProcedure) <> 0)
-                PickedFile$ = SaveFileRequester(GetTextFromCatalogPB("SignatureToolTitle"),
-                                                GetGadgetText(GD\StrOutFile),
-                                                GetTextFromCatalogPB("ST_FileFilter"), UseProcKw)
-                If PickedFile$ <> ""
-                  If GetExtensionPart(PickedFile$) = ""
-                    If SelectedFilePattern() = 0
-                      PickedFile$ + ".pb"
-                    ElseIf SelectedFilePattern() = 1
-                      PickedFile$ + ".txt"
-                    EndIf
-                  EndIf
-                  SetGadgetText(GD\StrOutFile, PickedFile$)
-                EndIf
-            EndSelect
-            CanValidate = ST_UpdateWindowState(@GD)
-        EndSelect
-        ;
-        If Validated
-          ClearStructure(*Config, ST_ConfigStruct)
-          ScopeIdx = GetGadgetState(GD\CmbScope)
-          If ScopeIdx > 0 And ScopeIdx <= FileCount
-            *Config\ScopeFile = ScopeFiles$(ScopeIdx)
-          EndIf
-          If GetGadgetState(GD\OptSortAlpha) <> 0
-            *Config\Flags | #ST_SortAlpha
-          ElseIf GetGadgetState(GD\ChkStandaloneComments) = #PB_Checkbox_Checked
-            *Config\Flags | #ST_KeepStandaloneCom
-          EndIf
-          If GetGadgetState(GD\ChkExcludeModules) = #PB_Checkbox_Checked : *Config\Flags | #ST_ExcludeModules     : EndIf
-          If GetGadgetState(GD\OptKwProcedure) <> 0                      : *Config\Flags | #ST_KeepProcKeyword    : EndIf
-          If GetGadgetState(GD\ChkHeaderComments) = #PB_Checkbox_Checked : *Config\Flags | #ST_KeepHeaderComments : EndIf
-          If GetGadgetState(GD\ChkCallGraph) = #PB_Checkbox_Checked      : *Config\Flags | #ST_AnnotateCallGraph  : EndIf
-          If GetGadgetState(GD\ChkGlobalShared) = #PB_Checkbox_Checked   : *Config\Flags | #ST_AnnotateGlobals    : EndIf
-          If GetGadgetState(GD\ChkVarIssues) = #PB_Checkbox_Checked      : *Config\Flags | #ST_AnnotateVarIssues  : EndIf
-          If GetGadgetState(GD\ChkClipboard) = #PB_Checkbox_Checked      : *Config\Flags | #ST_OutClipboard       : EndIf
-          If GetGadgetState(GD\ChkSaveFile) = #PB_Checkbox_Checked
-            *Config\Flags | #ST_OutSaveFile
-            *Config\OutputFile = Trim(GetGadgetText(GD\StrOutFile))
-            If GetGadgetState(GD\ChkOpenFile) = #PB_Checkbox_Checked
-              *Config\Flags | #ST_OutOpenFile
+      Ev = PBBTH_PollModalDialog(GD\Window, GD\BtnOK, GD\BtnCancel, CanValidate)
+      If Ev = -1 Or Ev = -2 : Validated = Bool(Ev = -2) : Break : EndIf
+      Select Ev
+        Case GD\CmbScope, GD\OptKwDeclare, GD\OptKwProcedure
+          ; Synchronize default output path (or toggle .pb/.txt extension on a custom user path):
+          ScopeIdx        = GetGadgetState(GD\CmbScope)
+          UseProcKw       = Bool(GetGadgetState(GD\OptKwProcedure) <> 0)
+          CurrentOutFile$ = GetGadgetText(GD\Out\StrOutFile)
+          If ScopeIdx >= 0 And ScopeIdx <= FileCount
+            NewAutoOutFile$ = ST_BuildDefaultOutputFile(ScopeFiles$(ScopeIdx), UseProcKw)
+            If CurrentOutFile$ = AutoOutFile$ Or Trim(CurrentOutFile$) = ""
+              If CurrentOutFile$ <> NewAutoOutFile$ : SetGadgetText(GD\Out\StrOutFile, NewAutoOutFile$) : EndIf
+            ElseIf Ev = GD\OptKwDeclare
+              SetGadgetText(GD\Out\StrOutFile, ChangeFileExtension(CurrentOutFile$, "pb"))
+            ElseIf Ev = GD\OptKwProcedure
+              SetGadgetText(GD\Out\StrOutFile, ChangeFileExtension(CurrentOutFile$, "txt"))
             EndIf
+            AutoOutFile$ = NewAutoOutFile$
           EndIf
-          Break
-        EndIf
-      EndIf ; EndIf EventWindow() = GD\Window
+        Case GD\Out\BtnBrowse
+          PBBTH_BrowseOutputFile(GD\Out\StrOutFile, "SignatureToolTitle", "ST_FileFilter", Bool(GetGadgetState(GD\OptKwProcedure) <> 0), "pb,txt")
+      EndSelect
+      CanValidate = ST_UpdateWindowState(@GD)
     ForEver
-    ;
-    ClearKeyboardBuffer(GD\Window)
-    CloseWindow(GD\Window)
+    If Validated
+      ClearStructure(*Config, ST_ConfigStruct)
+      ScopeIdx = GetGadgetState(GD\CmbScope)
+      If ScopeIdx > 0 And ScopeIdx <= FileCount : *Config\ScopeFile = ScopeFiles$(ScopeIdx) : EndIf
+      If GetGadgetState(GD\OptSortAlpha) <> 0
+        *Config\Flags | #ST_SortAlpha
+      ElseIf GetGadgetState(GD\ChkStandaloneComments) = #PB_Checkbox_Checked
+        *Config\Flags | #ST_KeepStandaloneCom
+      EndIf
+      If GetGadgetState(GD\ChkExcludeModules) = #PB_Checkbox_Checked : *Config\Flags | #ST_ExcludeModules     : EndIf
+      If GetGadgetState(GD\OptKwProcedure) <> 0                      : *Config\Flags | #ST_KeepProcKeyword    : EndIf
+      If GetGadgetState(GD\ChkHeaderComments) = #PB_Checkbox_Checked : *Config\Flags | #ST_KeepHeaderComments : EndIf
+      If GetGadgetState(GD\ChkCallGraph) = #PB_Checkbox_Checked      : *Config\Flags | #ST_AnnotateCallGraph  : EndIf
+      If GetGadgetState(GD\ChkGlobalShared) = #PB_Checkbox_Checked   : *Config\Flags | #ST_AnnotateGlobals    : EndIf
+      If GetGadgetState(GD\ChkVarIssues) = #PB_Checkbox_Checked      : *Config\Flags | #ST_AnnotateVarIssues  : EndIf
+      If GetGadgetState(GD\Out\ChkClipboard) = #PB_Checkbox_Checked  : *Config\Flags | #ST_OutClipboard       : EndIf
+      If GetGadgetState(GD\Out\ChkSaveFile) = #PB_Checkbox_Checked
+        *Config\Flags | #ST_OutSaveFile
+        *Config\OutputFile = Trim(GetGadgetText(GD\Out\StrOutFile))
+        If GetGadgetState(GD\Out\ChkOpen) = #PB_Checkbox_Checked : *Config\Flags | #ST_OutOpenFile : EndIf
+      EndIf
+      SavedFlags = *Config\Flags
+      If GetGadgetState(GD\ChkStandaloneComments) = #PB_Checkbox_Checked : SavedFlags | #ST_KeepStandaloneCom : EndIf
+      If GetGadgetState(GD\Out\ChkOpen) = #PB_Checkbox_Checked           : SavedFlags | #ST_OutOpenFile       : EndIf
+      PBBTH_PrefLong("_ST_Flags", SavedFlags, #True)
+    EndIf
+    PBBTH_CloseModalDialog(GD\Window)
   EndIf
-  ;
-  EnablePBBWindow()
   ProcedureReturn Validated
 EndProcedure
 ;}
@@ -505,20 +386,13 @@ Procedure.s ST_ExtractProcHeaderComments(*FileBuffer.String, StartingPos, Ending
   *Limit             = PosToChar(*StringStartingAdr, EndingPos)
   ;
   ; Advance to the first physical line below the signature:
-  While *Char < *Limit And *Char\c <> #CR And *Char\c <> 0
-    GoNextChar(*Char)
-  Wend
-  If *Char < *Limit And *Char\c = #CR
-    GoNextChar(*Char)
-  EndIf
+  SkipToNextLine(*Char, *Limit)
   ;
   ; Collect contiguous leading ';' lines until the first executable or declaration statement:
   While *Char < *Limit And *Char\c <> 0
     SkipSpaces(*Char)
     *LineEnd = *Char
-    While *LineEnd < *Limit And *LineEnd\c <> #CR And *LineEnd\c <> 0
-      GoNextChar(*LineEnd)
-    Wend
+    FindLineEnd(*LineEnd, *Limit)
     ;
     If *Char = *LineEnd
       If Result\s <> ""
@@ -532,9 +406,7 @@ Procedure.s ST_ExtractProcHeaderComments(*FileBuffer.String, StartingPos, Ending
     EndIf
     ;
     *Char = *LineEnd
-    If *Char < *Limit And *Char\c = #CR
-      GoNextChar(*Char)
-    EndIf
+    SkipToNextLine(*Char, *Limit)
   Wend
   ;
   ProcedureReturn Result\s
@@ -551,8 +423,8 @@ Procedure ST_CollectStandaloneComments(FileName$, List CommentBlocks.ST_CommentB
   Protected *StringStartingAdr, *Char.Character, *Limit.Character, *LineEnd.Character
   Protected IDELimitPos, LinePos, HasActiveRange, IsAtEnd, IsCommentLine, BlockStartPos, PendingSpacer
   Protected BlockText.String
-  Protected NewList RawRanges.ST_RangeItem()
-  Protected NewList MergedRanges.ST_RangeItem()
+  Protected NewList RawRanges.PBBTH_IntRange()
+  Protected NewList MergedRanges.PBBTH_IntRange()
   Protected NewList CEDList.CED_Structure()
   ;
   ClearList(CommentBlocks())
@@ -608,18 +480,7 @@ Procedure ST_CollectStandaloneComments(FileName$, List CommentBlocks.ST_CommentB
   EndIf
   ;
   ; Sort and merge overlapping/nested container intervals into a flat non-overlapping list:
-  If ListSize(RawRanges()) > 0
-    SortStructuredList(RawRanges(), #PB_Sort_Ascending, OffsetOf(ST_RangeItem\StartPos), #PB_Integer)
-    ForEach RawRanges()
-      If ListSize(MergedRanges()) = 0 Or RawRanges()\StartPos > MergedRanges()\EndPos
-        AddElement(MergedRanges())
-        MergedRanges()\StartPos = RawRanges()\StartPos
-        MergedRanges()\EndPos   = RawRanges()\EndPos
-      ElseIf RawRanges()\EndPos > MergedRanges()\EndPos
-        MergedRanges()\EndPos = RawRanges()\EndPos
-      EndIf
-    Next
-  EndIf
+  PBBTH_MergeIntRanges(RawRanges(), MergedRanges(), #False)
   ;
   ; 2. Scan top-level lines while jumping directly over excluded container intervals in O(1):
   HasActiveRange     = Bool(FirstElement(MergedRanges()) <> 0)
@@ -639,18 +500,11 @@ Procedure ST_CollectStandaloneComments(FileName$, List CommentBlocks.ST_CommentB
       ;
       If HasActiveRange And LinePos >= MergedRanges()\StartPos
         *Char = PosToChar(*StringStartingAdr, MergedRanges()\EndPos)
-        While *Char < *Limit And *Char\c <> #CR And *Char\c <> 0
-          GoNextChar(*Char)
-        Wend
-        If *Char < *Limit And *Char\c = #CR
-          GoNextChar(*Char)
-        EndIf
+        SkipToNextLine(*Char, *Limit)
       Else
         SkipSpaces(*Char)
         *LineEnd = *Char
-        While *LineEnd < *Limit And *LineEnd\c <> #CR And *LineEnd\c <> 0
-          GoNextChar(*LineEnd)
-        Wend
+        FindLineEnd(*LineEnd, *Limit)
         If *Char < *LineEnd And *Char\c = ';'
           IsCommentLine = #True
           GoNextChar(*Char)
@@ -660,9 +514,7 @@ Procedure ST_CollectStandaloneComments(FileName$, List CommentBlocks.ST_CommentB
           ST_AppendCommentLine(*Char, *LineEnd, "", @BlockText, @PendingSpacer)
         EndIf
         *Char = *LineEnd
-        If *Char < *Limit And *Char\c = #CR
-          GoNextChar(*Char)
-        EndIf
+        SkipToNextLine(*Char, *Limit)
       EndIf
     EndIf
     ;
@@ -1051,16 +903,10 @@ Procedure SignatureTool()
   ;       the declarations list, and dispatches it to the clipboard and/or target file.
   ;
   Protected Config.ST_ConfigStruct
-  Protected WGadget, SavedOK
-  Protected Output$, ConfirmMsg$ = ""
+  Protected WGadget, Output$
   ;
-  If PBBFicPrincipalPB$ = "" Or ListSize(PBB_FileListing()) = 0
-    AlertInPBBWindow(GetTextFromCatalogPB("NoElementFound"))
+  If PBBTH_EnsureProjectReady() = #False
     ProcedureReturn #False
-  EndIf
-  ;
-  If ExplorationState < #ExplorationState_Completed
-    OnePassSetElements(#FinishCompletionNow)
   EndIf
   ;
   If SignatureToolOptionsWindow(@Config) = #False
@@ -1075,39 +921,11 @@ Procedure SignatureTool()
   EndIf
   EnablePBBWindow()
   ;
-  If Output$ = ""
-    AlertInPBBWindow(GetTextFromCatalogPB("NoElementFound"))
-    ProcedureReturn #False
-  EndIf
-  ;
-  If Config\Flags & #ST_OutClipboard
-    SetClipboardText(Output$)
-  EndIf
-  ;
-  If Config\Flags & #ST_OutSaveFile
-    SavedOK = TexteDansFichier(Config\OutputFile, Output$, #PB_UTF8, 0, 1)
-    If SavedOK = 0
-      AlertInPBBWindow(GetTextFromCatalogPB("ErrorWithFile") + " " + Config\OutputFile)
-      ProcedureReturn #False
-    ElseIf Config\Flags & #ST_OutOpenFile
-      RunProgram(Config\OutputFile)
-      ProcedureReturn #True
-    EndIf
-  EndIf
-  ;
-  If (Config\Flags & #ST_OutClipboard) And SavedOK
-    ConfirmMsg$ = ReplaceString(GetTextFromCatalogPB("ST_DoneBoth"), "%1", Config\OutputFile)
-  ElseIf SavedOK
-    ConfirmMsg$ = ReplaceString(GetTextFromCatalogPB("ST_DoneSaved"), "%1", Config\OutputFile)
-  ElseIf Config\Flags & #ST_OutClipboard
-    ConfirmMsg$ = GetTextFromCatalogPB("ST_DoneClipboard")
-  EndIf
-  ;
-  If ConfirmMsg$ <> ""
-    AlertInPBBWindow(ConfirmMsg$, GetTextFromCatalogPB("SignatureToolTitle"))
-  EndIf
-  ;
-  ProcedureReturn #True
+  ProcedureReturn PBBTH_DispatchToolOutput(Output$, GetTextFromCatalogPB("SignatureToolTitle"),
+                                           Bool(Config\Flags & #ST_OutClipboard),
+                                           Bool(Config\Flags & #ST_OutSaveFile),
+                                           Config\OutputFile,
+                                           Bool(Config\Flags & #ST_OutOpenFile) * 2)
 EndProcedure
 ;
 RegisterCustomTool("InCatalog:SignatureToolTitle", "InCatalog:SignatureToolEx", @SignatureTool(), 0)
@@ -1215,9 +1033,7 @@ Procedure CheckProcOfOneFile(SourceFile$, TargetFile$, *CPV_ModList.String = 0, 
         *Limit             = PosToChar(*StringStartingAdr, FileProcs()\EndingPos)
         ;
         ; Advance past any trailing header comment to the first physical line below Procedure(...):
-        While *Char < *Limit And *Char\c <> #CR And *Char\c <> 0
-          GoNextChar(*Char)
-        Wend
+        FindLineEnd(*Char, *Limit)
         If *Char < *Limit And *Char\c = #CR
           GoNextChar(*Char)
           ;
@@ -1226,12 +1042,7 @@ Procedure CheckProcOfOneFile(SourceFile$, TargetFile$, *CPV_ModList.String = 0, 
             *LineStart = *Char
             SkipSpaces(*Char)
             If *Char < *Limit And (*Char\c = #CR Or *Char\c = ';')
-              While *Char < *Limit And *Char\c <> #CR And *Char\c <> 0
-                GoNextChar(*Char)
-              Wend
-              If *Char < *Limit And *Char\c = #CR
-                GoNextChar(*Char)
-              EndIf
+              SkipToNextLine(*Char, *Limit)
             Else
               Break
             EndIf
@@ -1300,49 +1111,16 @@ Procedure CheckProcVar()
   ;
   Protected NewList FilesToChange.FilesToChangeStruct()
   Protected TargetDir.String, CPV_ModList.String
-  Protected WGadget, Modified = 0, Result
+  Protected Result
   ;
-  If ExplorationState < #ExplorationState_Completed
-    OnePassSetElements(#FinishCompletionNow)
-  EndIf
-  ;
-  Result = AskAndPrepareProjectCopy(FilesToChange(), @TargetDir)
+  Result = AskAndPrepareProjectCopy(FilesToChange(), @TargetDir, GetTextFromCatalogPB("ProcVariablesTitle"))
   If Result = #PB_MessageRequester_Cancel
     ProcedureReturn #False
   EndIf
   ;
-  DisablePBBWindow()
-  WGadget = OpenWaitWindow(GPBBGadgets\PBBWindow, "")
-  ;
-  ForEach FilesToChange()
-    If FileSize(FilesToChange()\TargetFile) > 1
-      If IsGadget(WGadget)
-        SetGadgetText(WGadget, GetTextFromCatalogPB("ProcVariablesTitle") + #CR$ + GetFilePart(FilesToChange()\TargetFile) + ".")
-        UpdateWindow_(GadgetID(WGadget))
-      EndIf
-      If CheckProcOfOneFile(FilesToChange()\SourceFile, FilesToChange()\TargetFile, @CPV_ModList, WGadget)
-        Modified = 1
-      EndIf
-    EndIf
-  Next
-  ;
-  If IsGadget(WGadget)
-    DestroyParentWindow(WGadget)
-  EndIf
-  ;
-  If Modified
-    AlertInPBBWindow(GetTextFromCatalogPB("FilesAreUpdated") + #CR$ + #CR$ + CPV_ModList\s)
-    If TargetDir\s
-      RunProgram(TargetDir\s)
-    EndIf
-    If Result = #PB_MessageRequester_No
-      ExplorationState = #ExplorationState_MustRestart
-    EndIf
-  Else
-    AlertInPBBWindow(GetTextFromCatalogPB("NoElementFound"), GetTextFromCatalogPB("ProcVariablesTitle"))
-  EndIf
-  ;
-  EnablePBBWindow()
+  PBBTH_RunBatchFileTool(FilesToChange(), GetTextFromCatalogPB("ProcVariablesTitle"),
+                         @CheckProcOfOneFile(), @CPV_ModList, TargetDir\s,
+                         Bool(Result = #PB_MessageRequester_No), @CPV_ModList, #False)
 EndProcedure
 ;
 RegisterCustomTool("InCatalog:ProcVariablesTitle", "InCatalog:ProcVariablesEx", @CheckProcVar())

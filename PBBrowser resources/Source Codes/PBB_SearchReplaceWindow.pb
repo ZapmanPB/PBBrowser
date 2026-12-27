@@ -156,6 +156,7 @@ Procedure GUI_FR_RefreshScopes(*LastSearch.SearchDetails = 0, SelectedIndex = -1
   ; Role: Populates the scopes ListViewGadget from SearchMenuChoices() (plus the trailing
   ;       'All' option) and highlights 'SelectedIndex'.
   ;
+  ; Variables déclarées mais non utilisées : *LastSearch.SearchDetails ********* (PBBrowser comment)
   Shared SearchMenuChoices()
   Protected ItemDetails$
   ;

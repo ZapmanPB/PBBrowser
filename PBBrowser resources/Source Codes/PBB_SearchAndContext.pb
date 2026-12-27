@@ -480,12 +480,9 @@ Procedure InheritStrongSearchTraits(*Source.SearchDetails, *Dest.SearchDetails)
   ;
   ; Role: Safely upgrades weak or missing traits in '*Dest' from '*Source' once compatibility is verified.
   ;
+  Protected CopyCoordinates
+  ;
   If Not AreSearchDetailsCompatible(*Dest, *Source)
-    CompilerIf #PBBReport
-      If OPDMod & #OPDFollowBuildLayout
-        OPDReport("       NOT COMPATIBLE")
-      EndIf
-    CompilerEndIf
     ProcedureReturn #False
   EndIf
   ;
@@ -501,6 +498,10 @@ Procedure InheritStrongSearchTraits(*Source.SearchDetails, *Dest.SearchDetails)
   ; 2. Inherit fundamental type (e.g., #PBBProcedure, #PBBVariable) and List-Mode FixedID
   If *Dest\TypeOfElement = 0 And *Source\TypeOfElement <> 0
     *Dest\TypeOfElement = *Source\TypeOfElement
+    ; Preserve declaration coordinates (not call-site coordinates) for concrete non-variable/non-field elements such as #PBBMacro
+    If *Source\TypeOfElement <> #PBBVariable And *Source\TypeOfElement <> #PBBField And *Source\TypeOfElement <> #PBBNotAnElement
+      CopyCoordinates = #True
+    EndIf
   EndIf
   If ExplorationState = #ExplorationState_Completed And ListSize(ElementList()) And
      *Dest\DontCheckPosition = #False And *Source\DontCheckPosition = #False And
@@ -528,7 +529,6 @@ Procedure InheritStrongSearchTraits(*Source.SearchDetails, *Dest.SearchDetails)
   EndIf
   ;
   ; 6. Module Namespace & Structural Parent Inheritance
-  Protected CopyCoordinates = #False
   ;
   If *Dest\ParentTypeAndName$ <> "AllModules" And *Source\ModuleName$ <> ""
     If *Dest\ModuleName$ = "" Or (*Source\FixedID > 0 And LCase(*Dest\ModuleName$) = LCase(*Source\ModuleName$))
@@ -721,20 +721,20 @@ Structure PBB_MacroEventStruct
   IsUndefine.b  ; #True for 'UndefineMacro', #False for 'Macro'.
 EndStructure
 ;
-Procedure CheckIfMacroOverridesNative(MacroName$, FileName$, PosInCode, *OutMacroFile.String = 0, HasParentheses = -1)
+Procedure CheckIfMacroOverridesNative(MacroName$, FileName$, PosInCode, *OutMacroFile.String = 0, HasParentheses = -1, ExplicitModule$ = "")
   ;
   ; Role: Determines whether 'MacroName$' is governed by an active user Macro at 'PosInCode' in 'FileName$'.
-  ;       Resolves in O(1) via ElementMapIndex()/MacroVirtualPos in List Mode (unless PBB_HasUndefineMacro = #True),
-  ;       or via an incremental virtual-position timeline cache ('MacroEvents()') in standalone Text Mode.
+  ;       Resolves in List Mode via FindElementInList() (enforcing PureBasic module visibility) and MacroVirtualPos
+  ;       unless PBB_HasUndefineMacro = #True, or via an incremental virtual-position timeline cache ('MacroEvents()') in Text Mode.
   ;
   Shared PBB_CompilationSequence(), PBB_FileListing()
   Static NewList MacroEvents.PBB_MacroEventStruct()
-  Static ScannedUpToVirtualPos.i, ScannedUpToFile$, ScannedUpToPos.i, *ScannedUpToSeqElement
+  Static ScannedUpToVirtualPos, ScannedUpToFile$, ScannedUpToPos, *ScannedUpToSeqElement
   ;
-  Protected FIPS.FIPSPosStruct
-  Protected ActiveMacroPos, ActiveMacroHasParen, BestVirtualPos, IDIndex, HasPrecedingMacro
+  Protected FIPS.FIPSPosStruct, ModEED.EEDStruct
+  Protected ActiveMacroPos, ActiveMacroHasParen, ModContainer, HasPrecedingMacro
   Protected TargetVirtualPos, EventVirtualPos, IsUndefine
-  Protected ActiveMacroFile$, TargetMacro_LCase$, CandidateIDs$, IDStr$, ExtractedName$
+  Protected ActiveMacroFile$, TargetMacro_LCase$, ExtractedName$
   Protected *Char.Character, *SavedSeq, *SavedFile
   ;
   If *OutMacroFile : *OutMacroFile\s = "" : EndIf
@@ -745,37 +745,27 @@ Procedure CheckIfMacroOverridesNative(MacroName$, FileName$, PosInCode, *OutMacr
   EndIf
   TargetMacro_LCase$ = LCase(MacroName$)
   ;
-  ; 1. O(1) List Mode resolution: returns directly when PBB_HasUndefineMacro = #False
+  ; 1. O(1) List Mode resolution via FindElementInList() (enforces PureBasic module visibility)
   If ExplorationState = #ExplorationState_Completed And ListSize(ElementList())
     If FindMapElement(ElementMapIndex(), TargetMacro_LCase$) = 0 : ProcedureReturn 0 : EndIf
-    CandidateIDs$ = ElementMapIndex()
-    If PBB_HasUndefineMacro = #False
-      TargetVirtualPos = ComputePositionInVirtualWholeProjectFile(FileName$, PosInCode)
+    ModContainer = -1
+    If PBB_HasModules
+      If FindElementInList(TargetMacro_LCase$, #PBBMacro, 0, "", 0, Bool(HasParentheses = 0) - 1) = 0 : ProcedureReturn 0 : EndIf
+      GetEncompassingLimitsAndName_ListMode(#PBBModule, FileName$, PosInCode, 0, @ModEED)
+      If ModEED\ElementName$ <> "" : ModContainer = GetModuleID(ModEED\ElementName$) : EndIf
     EndIf
-    Repeat
-      IDIndex + 1
-      IDStr$ = StringField(CandidateIDs$, IDIndex, ",")
-      If IDStr$ = "" : Break : EndIf
-      If SelectPBBElement(Val(IDStr$)) And ElementList()\Type = #PBBMacro And ElementList()\StartingPos > 0
-        If HasParentheses = 0 And ElementList()\HasParentheses = 1 : Continue : EndIf
+    If ExplicitModule$ <> "" : TargetMacro_LCase$ = LCase(ExplicitModule$) + "::" + TargetMacro_LCase$ : EndIf
+    If FindElementInList(TargetMacro_LCase$, #PBBMacro, Bool(HasParentheses <> -1) * PosInCode, FileName$, 0, Bool(HasParentheses = 0) - 1, "", 0, ModContainer)
+      If ElementList()\MacroVirtualPos <= ComputePositionInVirtualWholeProjectFile(FileName$, PosInCode)
         If PBB_HasUndefineMacro = #False
-          If ElementList()\MacroVirtualPos <= TargetVirtualPos And ElementList()\MacroVirtualPos >= BestVirtualPos
-            BestVirtualPos   = ElementList()\MacroVirtualPos
-            ActiveMacroPos   = ElementList()\StartingPos
-            ActiveMacroFile$ = ElementList()\FileName
-          EndIf
-        ElseIf IsPositionBefore(ElementList()\FileName, ElementList()\StartingPos, FileName$, PosInCode)
-          HasPrecedingMacro = #True
-          Break
+          If *OutMacroFile : *OutMacroFile\s = ElementList()\FileName : EndIf
+          ProcedureReturn ElementList()\StartingPos
         EndIf
+        HasPrecedingMacro = #True
       EndIf
-    ForEver
-    If PBB_HasUndefineMacro = #False
-      If ActiveMacroPos > 0 And *OutMacroFile : *OutMacroFile\s = ActiveMacroFile$ : EndIf
-      ProcedureReturn ActiveMacroPos
-    ElseIf HasPrecedingMacro = #False
-      ProcedureReturn 0
     EndIf
+    If PBB_HasUndefineMacro = #False Or HasPrecedingMacro = #False : ProcedureReturn 0 : EndIf
+    TargetMacro_LCase$ = LCase(MacroName$)
   EndIf
   ;
   ; 2. Text Mode (or project containing UndefineMacro): incremental virtual-position timeline scan
@@ -912,11 +902,6 @@ Procedure BuildLayout(*Filter.SearchDetails, FileName$, *SearchString.String, *S
   ;
   ; Initialize the static context and purge the shared memory list
   If ActionFlags & #PBB_Action_Reset
-    CompilerIf #PBBReport
-      If OPDMod & #OPDFollowBuildLayout
-        OPDReport("------ Reset in BuildLayout -------")
-      EndIf
-    CompilerEndIf
     LO_LastLayoutPrefix$ = ""
     ClearList(ContextFoundExpression())
     ManageProcMacroScopeShadowing(#PBB_Shadow_Reset, 0, "")
@@ -967,11 +952,6 @@ Procedure BuildLayout(*Filter.SearchDetails, FileName$, *SearchString.String, *S
     If ((*Filter\StartingContextLimit > 0 Or *Filter\EndingContextLimit > 0) And *Filter\ElementFile$ <> "" And FileName$ <> *Filter\ElementFile$) Or
        (*Filter\EndingContextLimit > 0 And PosInCode > *Filter\EndingContextLimit) Or
        (*Filter\StartingContextLimit > 0 And PosInCode < *Filter\StartingContextLimit)
-      CompilerIf #PBBReport
-        If OPDMod & #OPDFollowBuildLayout
-          OPDReport("OUT OF CONTEXT - Pos = " + Str(PosInCode) + " Limits : " + Str(*Filter\StartingContextLimit) + "/" + Str(*Filter\EndingContextLimit))
-        EndIf
-      CompilerEndIf
       ;
       ProcedureReturn #False
     EndIf
@@ -1365,24 +1345,9 @@ Procedure BuildLayout(*Filter.SearchDetails, FileName$, *SearchString.String, *S
          Not (S_CallerFunction$ = "defined" And S_ArgPosition = 1) And
          Not (*Filter\TypeOfElement = #PBBMacro And *Filter\HasParentheses <= 0) And
          *Filter\HasParentheses <> -1 And S_HasParentheses <> -1 And *Filter\HasParentheses <> S_HasParentheses
-        CompilerIf #PBBReport
-          If OPDMod & #OPDFollowBuildLayout
-            OPDReport("  BuildLayout early exit 1 for filter " + PBBTypeNames$(*Filter\TypeOfElement) + " " + *Filter\ElementName$)
-            OPDReport("  --> Parentheses don't match : *Filter\HasParentheses = " + Str(*Filter\HasParentheses))
-            OPDReport("                                S_HasParentheses       = " + Str(S_HasParentheses))
-            OPDReport("      Examined LineOfCode$: " + LineOfCode$)
-          EndIf
-        CompilerEndIf
         ProcedureReturn #False
       EndIf
       If *Filter\VarDotType$ <> "" And CP_DeterminedVarType$ <> "" And LCase(*Filter\VarDotType$) <> LCase(CP_DeterminedVarType$)
-        CompilerIf #PBBReport
-          If OPDMod & #OPDFollowBuildLayout
-            OPDReport("  BuildLayout early exit 1 for filter " + PBBTypeNames$(*Filter\TypeOfElement) + " " + *Filter\ElementName$)
-            OPDReport("  --> VarDotType$ doesn't match : *Filter\VarDotType$   = " + *Filter\VarDotType$)
-            OPDReport("                                  CP_DeterminedVarType$ = " + CP_DeterminedVarType$)
-          EndIf
-        CompilerEndIf
         ProcedureReturn #False
       EndIf
     EndIf ; EndIf Fast-Path Exit (Section 2)
@@ -1530,18 +1495,18 @@ Procedure BuildLayout(*Filter.SearchDetails, FileName$, *SearchString.String, *S
       ; Resolve Macro lifecycle (Macro / UndefineMacro) vs PureBasic Native Functions at PosInCode.
       ; Never assigns #PBBNativeFunction here so GetInfosFromContext() Section 3 retains full control.
       If S_LocalTypeOfElement = #PBBMacro
-        S_MacroDeclPos = CheckIfMacroOverridesNative(*ExpToken\Value_LCase$, FileName$, PosInCode, @S_MacroDeclFile, -1)
+        S_MacroDeclPos = CheckIfMacroOverridesNative(*ExpToken\Value_LCase$, FileName$, PosInCode, @S_MacroDeclFile, -1, S_ExplicitModuleName$)
         If S_MacroDeclPos = 0 And S_Definition = #False
           S_LocalTypeOfElement = #PBBNotAnElement
         EndIf
       ElseIf (S_LocalTypeOfElement = 0 Or (S_LocalTypeOfElement = #PBBVariable And S_Definition = #False)) And
              (*Filter\TypeOfElement = #PBBMacro Or *Filter\TypeOfElement = #PBBNativeFunction Or
               (S_HasParentheses = 1 And FindMapElement(PBNativeFunctions(), *ExpToken\Value_LCase$)) Or
-              (ExplorationState = #ExplorationState_Completed And ListSize(ElementList()) And (ActionFlags & #PBB_Action_Collect) And
-               (ActionFlags & #PBB_Action_CollectAll) = 0))
-        S_MacroDeclPos = CheckIfMacroOverridesNative(*ExpToken\Value_LCase$, FileName$, PosInCode, @S_MacroDeclFile, S_HasParentheses)
+              (ExplorationState = #ExplorationState_Completed And ListSize(ElementList()) And (ActionFlags & #PBB_Action_Collect)))
+        S_MacroDeclPos = CheckIfMacroOverridesNative(*ExpToken\Value_LCase$, FileName$, PosInCode, @S_MacroDeclFile, S_HasParentheses, S_ExplicitModuleName$)
         If S_MacroDeclPos > 0
           S_LocalTypeOfElement = #PBBMacro
+          S_LocalSpecies$ = "" : S_LocalSubSpecies$ = ""
         ElseIf *Filter\TypeOfElement = #PBBMacro
           ; Macro is not active at PosInCode (precedes Macro declaration, follows UndefineMacro, or lacks required parentheses)
           S_LocalTypeOfElement = #PBBNotAnElement
@@ -1561,13 +1526,6 @@ Procedure BuildLayout(*Filter.SearchDetails, FileName$, *SearchString.String, *S
       ;
       ; Strict concrete element type check:
       If *Filter\TypeOfElement <> 0 And S_LocalTypeOfElement <> 0 And *Filter\TypeOfElement <> S_LocalTypeOfElement
-        CompilerIf #PBBReport
-          If OPDMod & #OPDFollowBuildLayout
-            OPDReport("  BuildLayout early exit (4) for filter " + PBBTypeNames$(*Filter\TypeOfElement) + " " + *Filter\ElementName$)
-            OPDReport("  --> TypeOfElement doesn't match : *Filter\TypeOfElement = " + Str(*Filter\TypeOfElement))
-            OPDReport("                                    S_LocalTypeOfElement  = " + Str(S_LocalTypeOfElement))
-          EndIf
-        CompilerEndIf
         ProcedureReturn #False
       EndIf
       ;
@@ -1578,13 +1536,6 @@ Procedure BuildLayout(*Filter.SearchDetails, FileName$, *SearchString.String, *S
          ((*Filter\TypeOfElement = #PBBField And *PrevToken) Or
           *Filter\TypeOfElement = #PBBLabel Or
           *Filter\TypeOfElement = #PBBConstant)
-        CompilerIf #PBBReport
-          If OPDMod & #OPDFollowBuildLayout
-            OPDReport("  BuildLayout early exit (4) for filter " + PBBTypeNames$(*Filter\TypeOfElement) + " " + *Filter\ElementName$)
-            OPDReport("  --> TypeOfElement doesn't match : *Filter\TypeOfElement = " + Str(*Filter\TypeOfElement))
-            OPDReport("                                    S_LocalTypeOfElement  = " + Str(S_LocalTypeOfElement))
-          EndIf
-        CompilerEndIf
         ProcedureReturn #False
       EndIf
     EndIf ; EndIf Fast-Path Exit (Section 4)
@@ -1959,24 +1910,6 @@ Procedure BuildLayout(*Filter.SearchDetails, FileName$, *SearchString.String, *S
       IsCompatible = #False
     EndIf
     ;
-    CompilerIf #PBBReport
-      If (OPDMod & #OPDFollowBuildLayout) And IsCompatible = #False And Not (ActionFlags & #PBB_Action_CollectAll)
-        OPDReport("  BuildLayout Incompatibility Exit (8)")
-        OPDReport("       " + LineOfCode$)
-        OPDReport("       *Filter: " + PBBTypeNames$(*Filter\TypeOfElement) + " " + *Filter\ElementName$)
-        OPDReport("       HasParentheses: " + Str(*Filter\HasParentheses) + "  VarDotType: " + *Filter\VarDotType$)
-        ;
-        OPDReport("       Species: " + *Filter\ElementSpecies$ + " " + *Filter\ElementSubSpecies$)
-        OPDReport("       ContextLimit: " + Str(*Filter\StartingContextLimit) + " / " + Str(*Filter\EndingContextLimit))
-        OPDReport("       ParentTypeAndName$: " + #DOUBLEQUOTE$ + *Filter\ParentTypeAndName$ + #DOUBLEQUOTE$)
-        OPDReport("")
-        OPDReport("       CollectedParams: " + PBBTypeNames$(CollectedParams\TypeOfElement) + " " + CollectedParams\ElementName$)
-        OPDReport("       HasParentheses: " + Str(CollectedParams\HasParentheses) + "  VarDotType: " + CollectedParams\VarDotType$)
-        OPDReport("       Species: " + CollectedParams\ElementSpecies$ + " " + CollectedParams\ElementSubSpecies$)
-        OPDReport("       ContextLimit: " + Str(CollectedParams\StartingContextLimit) + " / " + Str(CollectedParams\EndingContextLimit))
-        OPDReport("       ParentTypeAndName$: " + #DOUBLEQUOTE$ + CollectedParams\ParentTypeAndName$ + #DOUBLEQUOTE$)
-      EndIf
-    CompilerEndIf
   EndIf ; EndIf *Filter\SearchPurifiedOnly = #False (Section 8)
   ;
   ; -------------------------------------------------------------------------
@@ -2167,13 +2100,6 @@ Procedure BuildLayout(*Filter.SearchDetails, FileName$, *SearchString.String, *S
       If CP_IsNewContext
         AddElement(ContextFoundExpression())
         CopyStructure(@CollectedParams, @ContextFoundExpression(), SearchDetails)
-        CompilerIf #PBBReport
-          If OPDMod & #OPDFollowBuildLayout
-            OPDReport("Added: " + PBBTypeNames$(CollectedParams\TypeOfElement) + " " +
-                      CollectedParams\ElementName$ + " - " + CollectedParams\ElementSpecies$ +
-                      " " + CollectedParams\ElementSubSpecies$ + " " + CollectedParams\ParentTypeAndName$)
-          EndIf
-        CompilerEndIf
       EndIf
       ;
     EndIf
@@ -2254,15 +2180,6 @@ Procedure ScanContextRange(*Filter.SearchDetails, *BestMatch.SearchDetails, File
     ;
     ; Evaluate candidates collected by BuildLayout() for the current line
     ForEach ContextFoundExpression()
-      CompilerIf #PBBReport
-        If OPDMod & #OPDFollowBuildLayout
-          OPDReport("  ScanContextrange is examining: " + PBBTypeNames$(ContextFoundExpression()\TypeOfElement) + " " + ContextFoundExpression()\ElementName$)
-          OPDReport("       Species: " + ContextFoundExpression()\ElementSpecies$ + " " + ContextFoundExpression()\ElementSubSpecies$)
-          OPDReport("       ContextLimit: " + Str(ContextFoundExpression()\StartingContextLimit) + " / " + Str(ContextFoundExpression()\EndingContextLimit))
-          OPDReport("       ContextFoundExpression()\ParentTypeAndName$: " + #DOUBLEQUOTE$ + ContextFoundExpression()\ParentTypeAndName$ + #DOUBLEQUOTE$)
-          OPDReport("       PosInCode: " + Str(FIPS\PosInCode) + "  /  ScanEnd: " + Str(ScanEnd))
-        EndIf
-      CompilerEndIf
       Protected CType = ContextFoundExpression()\TypeOfElement
       Protected CSp$  = ContextFoundExpression()\ElementSpecies$
       ;
@@ -2301,15 +2218,6 @@ Procedure ScanContextRange(*Filter.SearchDetails, *BestMatch.SearchDetails, File
           EndIf
           ;
           If IsInherited And ScanResult <> #PBBScan_None And IsSearchDetailsCompleted(*BestMatch, AcceptImplicit)
-            CompilerIf #PBBReport
-              If OPDMod & #OPDFollowBuildLayout
-                If ScanResult = #PBBScan_HardMatch
-                  OPDReport("       #PBBScan_HardMatch - 1")
-                Else
-                  OPDReport("       #PBBScan_SharedRedirect - 1")
-                EndIf
-              EndIf
-            CompilerEndIf
             ProcedureReturn ScanResult
           EndIf
         EndIf
@@ -2326,40 +2234,14 @@ Procedure ScanContextRange(*Filter.SearchDetails, *BestMatch.SearchDetails, File
         ; Qualified field matches exit immediately, whereas unqualified fields register as fallbacks
         If CType = #PBBField
           If *Filter\ParentTypeAndName$ <> "" And *BestMatch\ParentTypeAndName$ = *Filter\ParentTypeAndName$
-            CompilerIf #PBBReport
-              If OPDMod & #OPDFollowBuildLayout
-                OPDReport("       #PBBScan_HardMatch - 2")
-              EndIf
-            CompilerEndIf
             ProcedureReturn #PBBScan_HardMatch
           Else
             *HasFallback\i = #True
-            CompilerIf #PBBReport
-              If OPDMod & #OPDFollowBuildLayout
-                OPDReport("       *HasFallback\i = #True")
-              EndIf
-            CompilerEndIf
           EndIf
         Else
-          CompilerIf #PBBReport
-            If OPDMod & #OPDFollowBuildLayout
-              OPDReport("       #PBBScan_HardMatch - 3")
-            EndIf
-          CompilerEndIf
           ProcedureReturn #PBBScan_HardMatch
         EndIf
       EndIf
-      CompilerIf #PBBReport
-        If OPDMod & #OPDFollowBuildLayout
-          If ScanResult = #PBBScan_HardMatch
-            OPDReport("       #PBBScan_HardMatch - 4")
-          ElseIf ScanResult = #PBBScan_SharedRedirect
-            OPDReport("       #PBBScan_SharedRedirect - 4")
-          Else
-            OPDReport("       #PBBScan_None - 4")
-          EndIf
-        EndIf
-      CompilerEndIf
     Next
     ;
     FIPS\FIPSContinue = #True
@@ -2368,23 +2250,6 @@ Procedure ScanContextRange(*Filter.SearchDetails, *BestMatch.SearchDetails, File
   ProcedureReturn #PBBScan_None
   ;
 EndProcedure
-;
-CompilerIf #PBBReport
-  Procedure OPDReportSearchDetails(Header$, *Item.SearchDetails, IncludePosition = #False)
-    ;
-    ; Role: Outputs a standardized diagnostic dump of '*Item' when #OPDFollowBuildLayout is active.
-    ;
-    If OPDMod & #OPDFollowBuildLayout
-      OPDReport(Header$ + PBBTypeNames$(*Item\TypeOfElement) + " " + *Item\ElementName$)
-      OPDReport("       Species: " + *Item\ElementSpecies$ + " " + *Item\ElementSubSpecies$)
-      OPDReport("       ContextLimit: " + Str(*Item\StartingContextLimit) + " / " + Str(*Item\EndingContextLimit))
-      OPDReport("       ParentTypeAndName$: " + #DOUBLEQUOTE$ + *Item\ParentTypeAndName$ + #DOUBLEQUOTE$)
-      If IncludePosition
-        OPDReport("       ElementPosition: " + Str(*Item\ElementPosition))
-      EndIf
-    EndIf
-  EndProcedure
-CompilerEndIf
 ;
 Procedure GetInfosFromContext(*Filter.SearchDetails, FileName$, PosInCode)
   ;
@@ -2449,11 +2314,6 @@ Procedure GetInfosFromContext(*Filter.SearchDetails, FileName$, PosInCode)
     Select CheckCodeLineContext(*SearchString, PosInCode, #True, #False, @QuoteEndPos)
       Case #CodeCtx_Comment
         *Filter\SearchInCom = #True
-        CompilerIf #PBBReport
-          If OPDMod & #OPDFollowBuildLayout
-            OPDReport("*** GetInfosFromContext: PosInCode is inside a comment -> SearchInCom = #True")
-          EndIf
-        CompilerEndIf
         ProcedureReturn 0
       Case #CodeCtx_Quote
         ; If the cursor sits inside a quoted '.lib' target following 'Import' or 'ImportC',
@@ -2489,11 +2349,6 @@ Procedure GetInfosFromContext(*Filter.SearchDetails, FileName$, PosInCode)
           PrepareSearchDetailsElement(*Filter, FastMid(*SearchString\s, QuoteStartPos, QuoteEndPos - QuoteStartPos + 1))
         Else
           *Filter\SearchInQuotes = #True
-          CompilerIf #PBBReport
-            If OPDMod & #OPDFollowBuildLayout
-              OPDReport("*** GetInfosFromContext: PosInCode is inside a string literal -> SearchInQuotes = #True")
-            EndIf
-          CompilerEndIf
           ProcedureReturn 0
         EndIf
     EndSelect
@@ -2523,12 +2378,6 @@ Procedure GetInfosFromContext(*Filter.SearchDetails, FileName$, PosInCode)
   ; -------------------------------------------------------------------------
   ;{
   If HasExplicitModule = #False And IsSearchDetailsCompleted(WorkingFilter, #False) = #False And WorkingFilter\TypeOfElement = 0
-    CompilerIf #PBBReport
-      If OPDMod & #OPDFollowBuildLayout
-        OPDReport(#CR$ + "----- GetInfosFromContext: Search in PureBasic vocabulary -----")
-        OPDReport("FileName$ = " + FileName$)
-      EndIf
-    CompilerEndIf
     ;
     ; Intercept reserved language keywords (e.g., 'If', 'While', 'ProcedureReturn'):
     If FindMapElement(PBBasicKeywordMap(), LCase(WorkingFilter\ElementName$))
@@ -2536,18 +2385,10 @@ Procedure GetInfosFromContext(*Filter.SearchDetails, FileName$, PosInCode)
       *Filter\ElementPurifiedName$ = MapKey(PBBasicKeywordMap())
       *Filter\TypeOfElement        = #PBBBasicKeyword
       *Filter\HasParentheses       = 0
-      CompilerIf #PBBReport
-        OPDReportSearchDetails("*** DEFINITIVE RESULT from Basic Vocabulary check: ", *Filter)
-      CompilerEndIf
       ProcedureReturn *Filter\TypeOfElement
     EndIf
   EndIf ; EndIf Basic Vocabulary check (Section 1)
   ;
-  CompilerIf #PBBReport
-    If OPDMod & #OPDFollowBuildLayout
-      OPDReport(#CR$ + "-- NO DEFINITIVE RESULT from BASIC Vocabulary Scan --")
-    EndIf
-  CompilerEndIf
   ;}
   ; -------------------------------------------------------------------------
   ; 2. CONTEXT SCAN
@@ -2555,13 +2396,6 @@ Procedure GetInfosFromContext(*Filter.SearchDetails, FileName$, PosInCode)
   ;       structural proofs from the immediate environment.
   ; -------------------------------------------------------------------------
   ;{
-  CompilerIf #PBBReport
-    If OPDMod & #OPDFollowBuildLayout
-      OPDReport(#CR$ + "----- GetInfosFromContext: Context scan -----")
-      OPDReport("FileName$ = " + FileName$)
-    EndIf
-  CompilerEndIf
-  ;
   ; #PBB_Action_CollectAll forces data extraction, bypassing premature compatibility rejections;
   ; #PBB_Action_Reset clears the Shared list for this new scan cycle:
   BuildLayout(@WorkingFilter, FileName$, *SearchString, *SearchString_LCase,
@@ -2575,9 +2409,6 @@ Procedure GetInfosFromContext(*Filter.SearchDetails, FileName$, PosInCode)
         *Filter\InDeadZone        = #True
         *Filter\SearchInDeadZones = #True
       EndIf
-      CompilerIf #PBBReport
-        OPDReportSearchDetails("*** DEFINITIVE RESULT from context Scan: ", *Filter)
-      CompilerEndIf
       ProcedureReturn *Filter\TypeOfElement
     Else
       ; Enrich the working hypothesis with local AST proofs (e.g., dot types or dereferences):
@@ -2593,12 +2424,6 @@ Procedure GetInfosFromContext(*Filter.SearchDetails, FileName$, PosInCode)
     ; resolves the identifier across all project elements without single-pass position constraints.
     ProcedureReturn 0
   EndIf ; EndIf Context Scan (Section 2)
-  ;
-  CompilerIf #PBBReport
-    If OPDMod & #OPDFollowBuildLayout
-      OPDReport(#CR$ + "-- NO DEFINITIVE RESULT from context Scan --")
-    EndIf
-  CompilerEndIf
   ;}
   ; -------------------------------------------------------------------------
   ; 3. SEARCH IN PUREBASIC NATIVE FUNCTIONS
@@ -2610,14 +2435,6 @@ Procedure GetInfosFromContext(*Filter.SearchDetails, FileName$, PosInCode)
      WorkingFilter\TypeOfElement = 0 And
      WorkingFilter\HasParentheses = 1
     ;
-    CompilerIf #PBBReport
-      If OPDMod & #OPDFollowBuildLayout
-        OPDReport(#CR$ + "----- GetInfosFromContext: Search in PureBasic function names -----")
-        OPDReport("        FileName$ = " + FileName$)
-        OPDReport("        PosInCode = " + Str(PosInCode))
-      EndIf
-    CompilerEndIf
-    ;
     If FindMapElement(PBNativeFunctions(), WorkingFilter\ElementPurifiedName$)
       ; Determine whether a prior Macro declaration in the compilation timeline shadows this native function:
       Protected MacroOverridePos, MacroOverrideFile.String
@@ -2626,7 +2443,7 @@ Procedure GetInfosFromContext(*Filter.SearchDetails, FileName$, PosInCode)
       *Filter\TypeOfElement        = #PBBNativeFunction
       *Filter\HasParentheses       = 1
       *Filter\ModuleName$          = ""
-      MacroOverridePos             = CheckIfMacroOverridesNative(*Filter\ElementPurifiedName$, FileName$, PosInCode, @MacroOverrideFile)
+      MacroOverridePos             = CheckIfMacroOverridesNative(*Filter\ElementPurifiedName$, FileName$, PosInCode, @MacroOverrideFile, 1)
       If MacroOverridePos > 0
         *Filter\TypeOfElement      = #PBBMacro
         *Filter\ElementPosition    = MacroOverridePos
@@ -2636,18 +2453,10 @@ Procedure GetInfosFromContext(*Filter.SearchDetails, FileName$, PosInCode)
           *Filter\ModuleName$      = WorkingFilter\ModuleName$
         EndIf
       EndIf
-      CompilerIf #PBBReport
-        OPDReportSearchDetails("*** DEFINITIVE RESULT from Function Vocabulary check: ", *Filter)
-      CompilerEndIf
       ProcedureReturn *Filter\TypeOfElement
     EndIf
   EndIf ; EndIf Native Functions check (Section 3)
   ;
-  CompilerIf #PBBReport
-    If OPDMod & #OPDFollowBuildLayout
-      OPDReport(#CR$ + "-- NO DEFINITIVE RESULT from FUNCTIONS Vocabulary Scan --")
-    EndIf
-  CompilerEndIf
   ;}
   ; -------------------------------------------------------------------------
   ; 4. LOCAL SCAN
@@ -2655,12 +2464,6 @@ Procedure GetInfosFromContext(*Filter.SearchDetails, FileName$, PosInCode)
   ;       procedure or macro (if any).
   ; -------------------------------------------------------------------------
   ;{
-  CompilerIf #PBBReport
-    If OPDMod & #OPDFollowBuildLayout
-      OPDReport(#CR$ + "----- GetInfosFromContext: Local Scan -----  PosInCode = " + Str(PosInCode))
-    EndIf
-  CompilerEndIf
-  ;
   Protected EncompassingElementData.EEDStruct
   ;
   ; Locate the containing procedural frame to restrict local scanning.
@@ -2673,12 +2476,6 @@ Procedure GetInfosFromContext(*Filter.SearchDetails, FileName$, PosInCode)
   If EncompassingElementData\EndingPos
     StartLimit = EncompassingElementData\StartingPos
     EndLimit   = EncompassingElementData\EndingPos
-  Else
-    CompilerIf #PBBReport
-      If OPDMod & #OPDFollowBuildLayout
-        OPDReport(#CR$ + "*** Encompassing element not found for local scan.")
-      EndIf
-    CompilerEndIf
   EndIf
   ;
   Protected BestMatch.SearchDetails
@@ -2696,11 +2493,6 @@ Procedure GetInfosFromContext(*Filter.SearchDetails, FileName$, PosInCode)
     If WorkingFilter\TypeOfElement = 0 Or
        WorkingFilter\TypeOfElement = #PBBVariable Or
        WorkingFilter\TypeOfElement = #PBBField
-      CompilerIf #PBBReport
-        If OPDMod & #OPDFollowBuildLayout
-          OPDReport(#CR$ + "Local Scan: " + ReplaceString(FastMid(*SearchString\s, StartLimit, 40), #CR$, " "))
-        EndIf
-      CompilerEndIf
       ;
       LocalScanStatus = ScanContextRange(@WorkingFilter, @BestMatch, FileName$,
                                          StartLimit, EndLimit,
@@ -2710,17 +2502,9 @@ Procedure GetInfosFromContext(*Filter.SearchDetails, FileName$, PosInCode)
       ; 'Shared' declarations return #PBBScan_SharedRedirect to fall through to the global scan:
       If LocalScanStatus = #PBBScan_HardMatch And IsSearchDetailsCompleted(BestMatch, #False)
         CopyStructure(@BestMatch, *Filter, SearchDetails)
-        CompilerIf #PBBReport
-          OPDReportSearchDetails("*** DEFINITIVE RESULT from local Scan: ", *Filter)
-        CompilerEndIf
         ProcedureReturn *Filter\TypeOfElement
       EndIf
       ;
-      CompilerIf #PBBReport
-        If OPDMod & #OPDFollowBuildLayout
-          OPDReport(#CR$ + "-- NO DEFINITIVE RESULT from local Scan --")
-        EndIf
-      CompilerEndIf
     EndIf ; EndIf TypeOfElement eligible for local scan
   EndIf ; EndIf StartLimit > 0 And EndLimit > 0 (Local Scan)
   ;}
@@ -2731,12 +2515,6 @@ Procedure GetInfosFromContext(*Filter.SearchDetails, FileName$, PosInCode)
   ; -------------------------------------------------------------------------
   ;{
   Protected HasFallbackGlobal
-  ;
-  CompilerIf #PBBReport
-    If OPDMod & #OPDFollowBuildLayout
-      OPDReport(#CR$ + "----- GetInfosFromContext: Global Scan -----  PosInCode = " + Str(PosInCode))
-    EndIf
-  CompilerEndIf
   ;
   ; Clear procedural boundaries from working filter so global scan is not rejected as out-of-context:
   WorkingFilter\StartingContextLimit = 0
@@ -2766,9 +2544,6 @@ Procedure GetInfosFromContext(*Filter.SearchDetails, FileName$, PosInCode)
                       #False, GlobalAcceptImplicit, @HasFallbackGlobal) <> #PBBScan_None Or (StartLimit = 0 And HasFallbackGlobal)
     If IsSearchDetailsCompleted(BestMatch, #True)
       CopyStructure(@BestMatch, *Filter, SearchDetails)
-      CompilerIf #PBBReport
-        OPDReportSearchDetails("*** RESULT from Global Scan: ", *Filter, #True)
-      CompilerEndIf
       ProcedureReturn *Filter\TypeOfElement
     EndIf
   EndIf ; EndIf Global Scan match (Section 5)
@@ -2783,13 +2558,6 @@ Procedure GetInfosFromContext(*Filter.SearchDetails, FileName$, PosInCode)
   If IsSearchDetailsCompleted(BestMatch, #True) Or BestMatch\ElementPosition > 0
     CopyStructure(@BestMatch, *Filter, SearchDetails)
   EndIf
-  ;
-  CompilerIf #PBBReport
-    If OPDMod & #OPDFollowBuildLayout
-      OPDReport("*** NO RESULT from Global Scan ***")
-      OPDReportSearchDetails("       Default Return: ", *Filter, #True)
-    EndIf
-  CompilerEndIf
   ;
   ProcedureReturn *Filter\TypeOfElement
   ;}
@@ -3119,31 +2887,32 @@ Procedure SetSearchButtonState(ButtonMode = -1, IsEnabled = -1, CandidateCount =
   Static SavedEnabled = #False
   Static SavedCount   = 0
   ;
-  Protected ButtonLabel$ ; Final localized caption assigned to BSearchExpression.
+  Protected ButtonLabel$, TipLabel$
   ;
-  If ButtonMode <> -1
-    SavedMode = ButtonMode
-  EndIf
-  If IsEnabled <> -1
-    SavedEnabled = IsEnabled
-  EndIf
-  If CandidateCount <> -1
-    SavedCount = CandidateCount
-  EndIf
+  If ButtonMode <> -1 : SavedMode = ButtonMode : EndIf
+  If IsEnabled <> -1  : SavedEnabled = IsEnabled : EndIf
+  If CandidateCount <> -1 : SavedCount = CandidateCount : EndIf
   ;
   SetGadgetData(GPBBGadgets\BSearchExpression, SavedMode)
   ;
   If SavedMode = #PBBSearchBtn_LookUp
-    ButtonLabel$ = GetTextFromCatalogPB("LookUp")
+    ButtonLabel$ = "👁"
+    TipLabel$    = GetTextFromCatalogPB("LookUp")
     If SavedCount > 1
       ButtonLabel$ + " (" + Str(SavedCount) + ")"
+      TipLabel$    + " (" + Str(SavedCount) + ")"
     EndIf
   Else
-    ButtonLabel$ = GetTextFromCatalogPB("Search")
+    ButtonLabel$ = "🔍"
+    TipLabel$    = GetTextFromCatalogPB("Search")
   EndIf
   ;
   SetGadgetText(GPBBGadgets\BSearchExpression, ButtonLabel$)
   DisableGadget(GPBBGadgets\BSearchExpression, Bool(SavedEnabled = #False))
+  If GPBBGadgets\Tooltip
+    RemoveBalloonToolTip(GPBBGadgets\Tooltip, GPBBGadgets\BSearchExpression)
+    AddBalloonToolTip(GPBBGadgets\Tooltip, GPBBGadgets\BSearchExpression, TipLabel$ + #LF$ + GetTextFromCatalogPB("SearchInstructions"))
+  EndIf
 EndProcedure
 ;
 Declare GetInfosFromData(*SearchParam.SearchDetails, TypeOfSearch = #PBBSearchExact)
@@ -3377,14 +3146,6 @@ Procedure GetInfosFromData(*SearchParam.SearchDetails, TypeOfSearch = #PBBSearch
       EndIf
     Next
     ;
-    CompilerIf #PBBReport
-      If OPDMod & #OPDFollowSearchAndIdentification
-        OPDReport("GetInfosFromData - " + Str(TotalRealCandidates) + " total homonyms (" + Str(CompatibleCount) +
-                  " compatible) - Criteria: " + *SearchParam\ElementName$ + " " +
-                  *SearchParam\ElementSpecies$ + " " + *SearchParam\ElementSubSpecies$)
-      EndIf
-    CompilerEndIf
-    ;
     If CompatibleCount > 0
       If (TypeOfSearch & #PBBUserWillChoose) And CompatibleCount > 1 And
          ((FR_Gadgets\Window >= 0 And IsWindow(FR_Gadgets\Window)) Or
@@ -3437,11 +3198,6 @@ Procedure GetInfosFromData(*SearchParam.SearchDetails, TypeOfSearch = #PBBSearch
         ;
         ReturnValue = #PBBNoType
         ;
-        CompilerIf #PBBReport
-          If OPDMod & #OPDFollowSearchAndIdentification
-            OPDReport("GetInfosFromData: " + Str(ListSize(SearchMenuChoices())) + " candidates found --> Interactive user choice displayed")
-          EndIf
-        CompilerEndIf
       Else
         ; Unambiguous contextual match (or non-interactive refresh of a synthetic 'All...' scope):
         If EffectiveFilter\DontCheckPosition And EffectiveFilter\ParentTypeAndName$ <> ""
@@ -3493,12 +3249,6 @@ Procedure GetInfosFromData(*SearchParam.SearchDetails, TypeOfSearch = #PBBSearch
         *SearchParam\SearchInDeadZones = Bool(*SearchParam\SearchPurifiedOnly Or *SearchParam\InDeadZone)
         ReturnValue = *SearchParam\TypeOfElement
         ;
-        CompilerIf #PBBReport
-          If OPDMod & #OPDFollowSearchAndIdentification
-            OPDReport("GetInfosFromData: unique match retained - " + *SearchParam\ElementName$ + " " +
-                      *SearchParam\ElementSpecies$ + " " + *SearchParam\ElementSubSpecies$)
-          EndIf
-        CompilerEndIf
       EndIf
     ElseIf *SearchParam\SearchPurifiedOnly And TotalRealCandidates > 0 And (TypeOfSearch & #PBBUserWillChoose) = 0
       ; Passive refresh of an active 'All' search: retain raw-text mode and update candidate count / scopes list
@@ -3530,13 +3280,6 @@ Procedure GetInfosFromData(*SearchParam.SearchDetails, TypeOfSearch = #PBBSearch
     SetSearchButtonState(#PBBSearchBtn_LookUp, #True, TotalRealCandidates)
   EndIf
   ;
-  CompilerIf #PBBReport
-    If ReturnValue = #PBBNotFound And (OPDMod & #OPDFollowSearchAndIdentification)
-      OPDReport("GetInfosFromData: Nothing found for: " + *SearchParam\ElementName$ + " (" +
-                *SearchParam\ElementSpecies$ + " " + *SearchParam\ElementSubSpecies$ + ")")
-    EndIf
-  CompilerEndIf
-  ;
   If FR_Gadgets\Window >= 0 And IsWindow(FR_Gadgets\Window)
     GUI_FR_RefreshScopes(*SearchParam, FirstCompatibleIndex)
   EndIf
@@ -3545,10 +3288,10 @@ Procedure GetInfosFromData(*SearchParam.SearchDetails, TypeOfSearch = #PBBSearch
   ;
 EndProcedure
 ;
-; IDE Options = PureBasic 6.41 (Windows - x64)
-; CursorPosition = 2111
-; FirstLine = 1271
-; Folding = AQAAAAAAAA+0
+; IDE Options = PureBasic 6.40 (Windows - x64)
+; CursorPosition = 3282
+; FirstLine = 2175
+; Folding = g5-A7
 ; EnableXP
 ; DPIAware
 ; UseMainFile = ..\..\PBBrowser.pb

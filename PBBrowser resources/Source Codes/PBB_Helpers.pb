@@ -186,7 +186,7 @@ Procedure.s ListProjectsFiles(ProjectAddr$)
   ; Role: Parses the PureBasic project file 'ProjectAddr$' (.pbp) and returns its list of existing files separated by #CR$.
   ;
   Protected ListOfFiles$, FileName$
-  Protected ProjectDescr$ = FileToText(ProjectAddr$)
+  Protected ProjectDescr$ = FileToText(ProjectAddr$, -1, 1)
   Protected PosInProject, mPosInProject, pf
   ;
   Repeat
@@ -292,6 +292,7 @@ Procedure   BoundariesVersusLimits(StartBoundary, EndBoundary, StartLimit, EndLi
   ;       relative to a target range [StartLimit, EndLimit].
   ; Output: Returns #BeforeLimits, #AfterLimits, or #InsideLimits (when overlapping or enclosed).
   ;
+  Protected BoundaryResults ; ********* Added by PBBrowser.
   Enumeration BoundaryResults
     #BeforeLimits
     #AfterLimits
@@ -406,7 +407,7 @@ Procedure   FindStartOfDifference(*OldContent.String, *NewContent.String, EndExa
   ;   EndExam - Optional 1-based upper character limit (0 searches the full string length).
   ; Output: Returns the 1-based index of the first differing character, or 0 if identical.
   ;
-  Protected Low = 1, High, Mid, DiffPos
+  Protected Low = 1, High, Mid, DiffPos, OldLen, NewLen
   Protected *OldPtr, *NewPtr
   Protected CharSize = SizeOf(Character)
   ;
@@ -415,10 +416,8 @@ Procedure   FindStartOfDifference(*OldContent.String, *NewContent.String, EndExa
   *NewPtr = @*NewContent\s
   If *OldPtr = *NewPtr : ProcedureReturn 0 : EndIf
   ;
-  High = max(Len(*OldContent\s), Len(*NewContent\s)) + 1
-  If EndExam > 0 And EndExam < High
-    High = EndExam
-  EndIf
+  OldLen = Len(*OldContent\s) : NewLen = Len(*NewContent\s) : High = min(OldLen, NewLen)
+  If EndExam > 0 And EndExam < High : High = EndExam : EndIf
   ;
   While Low <= High
     Mid = (Low + High) / 2
@@ -430,6 +429,7 @@ Procedure   FindStartOfDifference(*OldContent.String, *NewContent.String, EndExa
     EndIf
   Wend
   ;
+  If DiffPos = 0 And OldLen <> NewLen And (EndExam = 0 Or High < EndExam) : DiffPos = High + 1 : EndIf
   ProcedureReturn DiffPos
 EndProcedure
 ;
@@ -833,6 +833,25 @@ Macro       SkipSpacesBackward(Chr, MinAdr)
   While (Chr) >= (MinAdr) And (Chr\c = #Space Or Chr\c = #NonBreakableSpace) : Chr - SizeOf(Character) : Wend
 EndMacro
 ;
+Macro       FindLineEnd(Ptr, Limit)
+  ;
+  ; Role: Advances character pointer 'Ptr' to the end of the current line (or 'Limit'/NUL).
+  ;
+  While Ptr < Limit And Ptr\c <> #CR And Ptr\c <> 0
+    GoNextChar(Ptr)
+  Wend
+EndMacro
+;
+Macro       SkipToNextLine(Ptr, Limit)
+  ;
+  ; Role: Advances character pointer 'Ptr' past the current line and its trailing #CR.
+  ;
+  FindLineEnd(Ptr, Limit)
+  If Ptr < Limit And Ptr\c = #CR
+    GoNextChar(Ptr)
+  EndIf
+EndMacro
+;
 Macro       IsValidIdentifierStart(ChrAsc)
   ;
   ; Role: Evaluates to #True if 'ChrAsc' can start a bare PureBasic ASCII identifier ('A'..'Z', 'a'..'z', '_').
@@ -862,15 +881,6 @@ Macro       SkipToken
   LastSeparator = *Char\c
   LastToken$    = Chr(*Char\c)
   GoNextChar(*Char)
-  ;
-  CompilerIf #PBBReport
-    If LastToken$ And LastToken$ <> #Space$ And (OPDMod & #OPDFollowsSeparators)
-      If Right(OPDTokenLine$, 1) <> "(" And Right(OPDTokenLine$, 1) <> "." And LastToken$ <> ")" And LastToken$ <> "."
-        OPDTokenLine$ + " "
-      EndIf
-      OPDTokenLine$ + LastToken$
-    EndIf
-  CompilerEndIf
 EndMacro
 ;
 Procedure.s ExtractOrSkipNextToken(*StringStartingAdr, *PtrToChar)
@@ -922,15 +932,6 @@ Procedure.s ExtractOrSkipNextToken(*StringStartingAdr, *PtrToChar)
     Result$ = PeekS(*TokenStartChar, TokenLen, #PB_Unicode)
   EndIf
   ;
-  CompilerIf #PBBReport
-    If Result$ And (OPDMod & #OPDFollowsTokens)
-      If Right(OPDTokenLine$, 1) <> "(" And Right(OPDTokenLine$, 1) <> "."
-        OPDTokenLine$ + " "
-      EndIf
-      OPDTokenLine$ + Result$
-    EndIf
-  CompilerEndIf
-  ;
   PokeI(*PtrToChar, *Char)
   ProcedureReturn Result$
 EndProcedure
@@ -981,22 +982,8 @@ Procedure.s ExtractOrSkipNextString(*PtrToChar, QuoteType = #DOUBLEQUOTE, SkipOn
     GoNextChar(*Char)
   EndIf
   ;
-  CompilerIf #PBBReport
-    If OPDMod & #OPDFollowsTokens
-      SkipOnly = #False
-    EndIf
-  CompilerEndIf
-  ;
   If SkipOnly = #False
     Result$ = PeekS(*TokenStartChar, ComputeLenFromChars(*TokenStartChar, *Char), #PB_Unicode)
-    CompilerIf #PBBReport
-      If OPDMod & #OPDFollowsTokens
-        If Right(OPDTokenLine$, 1) <> "("
-          OPDTokenLine$ + " "
-        EndIf
-        OPDTokenLine$ + Result$
-      EndIf
-    CompilerEndIf
   EndIf
   ;
   PokeI(*PtrToChar, *Char)
@@ -1030,12 +1017,6 @@ Procedure.s GoToEOL_AndExtractComment(*PtrToChar)
       GoNextChar(*Char)
     EndIf
   ForEver
-  ;
-  CompilerIf #PBBReport
-    If Result$ And (OPDMod & #OPDFollowsComments)
-      OPDTokenLine$ + " " + Result$
-    EndIf
-  CompilerEndIf
   ;
   PokeI(*PtrToChar, *Char)
   ProcedureReturn Result$
@@ -1112,6 +1093,7 @@ Procedure.s ExtractCompilerDirectiveExpr(*StringStartingAdr, *PtrToChar, HasArgu
   ;       respecting literals, '::' module prefixes, and multi-line continuations.
   ;       Leaves PeekI(*PtrToChar) positioned directly on the terminating delimiter (#CR, ':', or 0).
   ;
+  ; Variables déclarées mais non utilisées : *StringStartingAdr ********* (PBBrowser comment)
   Protected *Char.Character, *SegStart.Character, *CodeEnd.Character, *TokStart.Character
   Protected Expr$, LastTok$
   ;
@@ -1403,19 +1385,9 @@ Procedure.s ExtractOptionalDotType(*StringStartingAdr, *PtrToChar, DefaultType$ 
   ;
   SkipSpaces(*Char)
   If *Char\c = '.'
-    CompilerIf #PBBReport
-      If OPDMod & #OPDFollowsSeparators
-        OPDTokenLine$ + "."
-      EndIf
-    CompilerEndIf
     GoNextChar(*Char)
     DefaultType$ = ExtractOrSkipNextToken(*StringStartingAdr, @*Char)
     If DefaultType$ <> "" And IsModuleUsage(@*Char)
-      CompilerIf #PBBReport
-        If OPDMod & #OPDFollowsSeparators
-          OPDTokenLine$ + "::"
-        EndIf
-      CompilerEndIf
       DefaultType$ + "::" + ExtractOrSkipNextToken(*StringStartingAdr, @*Char)
     EndIf
     PokeI(*PtrToChar, *Char)
@@ -1639,15 +1611,14 @@ Procedure.s PurifyForSearch(Expression$, *NotAnElement.Integer = 0)
   ;
   *Ptr = @TestNorm$
   While *Ptr\c
+    *NextChar = *Ptr + SizeOf(Character)
     Select *Ptr\c
       Case #Space, #NonBreakableSpace, #TAB, #CR, #LF ; For copy/paste search expressions
-        *NextChar = *Ptr + SizeOf(Character)
         If (*PreviousChar = 0 Or *PreviousChar\c <> '.') And *NextChar\c <> '(' And *NextChar\c <> '.'
           IsComplex = #True
           CoreName$ + " "
         EndIf
       Case '*'
-        *NextChar = *Ptr + SizeOf(Character)
         If *Ptr = @TestNorm$ And *NextChar\c <> 0 And IsPBSeparator(*NextChar\c) = #False
           ; Leading pointer prefix stays attached to its identifier
           CoreName$ + "*"
@@ -1655,20 +1626,12 @@ Procedure.s PurifyForSearch(Expression$, *NotAnElement.Integer = 0)
           IsComplex = #True
           CoreName$ + " * "
         EndIf
-      Case '\'
-        *NextChar = *Ptr + SizeOf(Character)
+      Case '\', ':'
         If *NextChar\c <> 0
           IsComplex = #True
-          CoreName$ + " \ "
-        EndIf
-      Case ':'
-        *NextChar = *Ptr + SizeOf(Character)
-        If *NextChar\c <> 0
-          IsComplex = #True
-          CoreName$ + " : "
+          CoreName$ + " " + Chr(*Ptr\c) + " "
         EndIf
       Case '('
-        *NextChar = *Ptr + SizeOf(Character)
         If *NextChar\c <> ')' Or PeekC(*NextChar + SizeOf(Character)) <> 0
           IsComplex = #True
         EndIf
@@ -1689,7 +1652,7 @@ Procedure.s PurifyForSearch(Expression$, *NotAnElement.Integer = 0)
         EndIf
     EndSelect
     *PreviousChar = *Ptr
-    *Ptr + SizeOf(Character)
+    *Ptr = *NextChar
   Wend
   ;
   If IsComplex
@@ -2249,10 +2212,6 @@ Procedure   TokenizeCodeLine(*CodeLineCS, List TokenList.LocalToken(), TargetPos
     ProcedureReturn
   EndIf
   ;
-  CompilerIf #PBBReport
-    Protected SavedOPDTokenLine$ = OPDTokenLine$
-  CompilerEndIf
-  ;
   While *Char\c <> 0
     SkipSpaces(*Char)
     If *Char\c = 0 Or *Char\c = #CR Or *Char\c = ';'
@@ -2314,9 +2273,6 @@ Procedure   TokenizeCodeLine(*CodeLineCS, List TokenList.LocalToken(), TargetPos
     EndIf
   Wend
   ;
-  CompilerIf #PBBReport
-    OPDTokenLine$ = SavedOPDTokenLine$
-  CompilerEndIf
 EndProcedure
 ;
 ; **********************************************************************************
@@ -2789,18 +2745,6 @@ Procedure.s GetEncompassingLimitsAndName(TypeOfElement, FileName$, PosInCode,
   ;       an encompassing syntactic element (such as a Procedure, Macro, Structure, etc.).
   ;       Populates *EncompassingElementData if provided and returns the formatted display prefix.
   ;
-  CompilerIf #PBBReport
-    If OPDMod & #OPDFollowGetEncompassing
-      If TypeOfElement And TypeOfElement < #EndEnumPBBTypes
-        OPDReport("GetEncompassing for " + PBBTypeNames$(TypeOfElement))
-      EndIf
-      Protected PreComp$
-    EndIf
-    If OPDMod & #OPDBuildOutExternalProcedureTiming
-      StartTimer(6, "GetEncompassingLimitsAndName")
-    EndIf
-  CompilerEndIf
-  ;
   Protected StartKeyWord$, EndKeyWord$, NoLine$, CatTxt_CodeMismatchAlert$, ReturnValue$
   Protected mStartOfElementPos, pPar, TOE, FoundPos, SearchEndLimit, SearchPos, InDeadZone
   Protected SearchState.FIPC_KeywordCache
@@ -2821,56 +2765,20 @@ Procedure.s GetEncompassingLimitsAndName(TypeOfElement, FileName$, PosInCode,
       ReverseFindInPBCode(*SearchString_LCase\s, "", 0)
     EndIf
     ;
-    CompilerIf #PBBReport
-      If OPDMod & #OPDFollowGetEncompassing
-        If PreComp$ : PreComp$ + #CR$ : EndIf
-        PreComp$ = "INIT  "
-      EndIf
-    CompilerEndIf
-    ;
   ElseIf EncompassingElementData(TypeOfElement)\EndingPos <> 0 And PosInCode > EncompassingElementData(TypeOfElement)\EndingPos
     ; EARLY EXIT 1: Invalidate cached boundaries once parsing advances past the ending keyword
     EncompassingElementData(TypeOfElement)\StartingPos = 0
     EncompassingElementData(TypeOfElement)\EndingPos   = 0
-    ;
-    CompilerIf #PBBReport
-      If OPDMod & #OPDFollowGetEncompassing
-        If PreComp$ : PreComp$ + #CR$ : EndIf
-        PreComp$ + PBBTypeNames$(TypeOfElement) + "  PosInCode > EED\EndingPos  "
-      EndIf
-    CompilerEndIf
     ;
   ElseIf EncompassingElementData(TypeOfElement)\EndingPos <> 0
     ; EARLY EXIT 2: Reuse known element data when PosInCode lies within active boundaries
     If PosInCode < EncompassingElementData(TypeOfElement)\StartingPos
       ; Invalidate cached downstream boundaries when parsing jumps backward to an earlier position
       ClearStructure(@EncompassingElementData(TypeOfElement), EEDStruct)
-      CompilerIf #PBBReport
-        If OPDMod & #OPDFollowGetEncompassing
-          If PreComp$ : PreComp$ + #CR$ : EndIf
-          PreComp$ + PBBTypeNames$(TypeOfElement) + "  PosInCode < EED\StartingPos  "
-          PreComp$ + #CR$ + "---------------------------------------------"
-          OPDReport(PreComp$)
-        EndIf
-        If OPDMod & #OPDBuildOutExternalProcedureTiming
-          ReapTimer(6)
-        EndIf
-      CompilerEndIf
     Else
       If *EncompassingElementData
         CopyStructure(@EncompassingElementData(TypeOfElement), *EncompassingElementData, EEDStruct)
       EndIf
-      CompilerIf #PBBReport
-        If OPDMod & #OPDFollowGetEncompassing
-          If PreComp$ : PreComp$ + #CR$ : EndIf
-          PreComp$ + PBBTypeNames$(TypeOfElement) + "  Pre-existing Data. Use it!  "
-          PreComp$ + #CR$ + "---------------------------------------------"
-          OPDReport(PreComp$)
-        EndIf
-        If OPDMod & #OPDBuildOutExternalProcedureTiming
-          ReapTimer(6)
-        EndIf
-      CompilerEndIf
       ProcedureReturn EncompassingElementData(TypeOfElement)\PrefixeCache$
     EndIf
   EndIf
@@ -2882,16 +2790,6 @@ Procedure.s GetEncompassingLimitsAndName(TypeOfElement, FileName$, PosInCode,
         EncompassingElementData(TypeOfElement)\StartingPos   = 0
         EncompassingElementData(TypeOfElement)\LastSearchPos = 0
       ElseIf PosInCode < EncompassingElementData(TypeOfElement)\StartingPos
-        CompilerIf #PBBReport
-          If OPDMod & #OPDFollowGetEncompassing
-            If PreComp$ : PreComp$ + #CR$ : EndIf
-            PreComp$ + "  Current position precedes known upcoming element start  "
-            OPDReport(PreComp$)
-          EndIf
-          If OPDMod & #OPDBuildOutExternalProcedureTiming
-            ReapTimer(6)
-          EndIf
-        CompilerEndIf
         ProcedureReturn ""
       EndIf
     EndIf
@@ -2900,12 +2798,6 @@ Procedure.s GetEncompassingLimitsAndName(TypeOfElement, FileName$, PosInCode,
     InDeadZone = IsPosInDeadZone(FileName$, PosInCode)
     If ExplorationState = #ExplorationState_Completed And ListSize(ElementList()) And
        TypeOfElement <> #PBBWith And InDeadZone = #False
-      CompilerIf #PBBReport
-        If OPDMod & #OPDFollowGetEncompassing
-          If PreComp$ : PreComp$ + #CR$ : EndIf
-          PreComp$ + "  ListMode lookup for " + PBBTypeNames$(TypeOfElement) + " from " + Str(PosInCode)
-        EndIf
-      CompilerEndIf
       GetEncompassingLimitsAndName_ListMode(TypeOfElement, FileName$, PosInCode, *SearchString, @EncompassingElementData(TypeOfElement))
     Else
       ; Text-scanning mode: used while background exploration is still running, or for 'With ... EndWith' blocks
@@ -2929,27 +2821,10 @@ Procedure.s GetEncompassingLimitsAndName(TypeOfElement, FileName$, PosInCode,
       ;
       ; EARLY EXIT 3: Restrict forward search limit to enclosing Procedure or Macro boundary (excluding #PBBModule)
       If TypeOfElement > #PBBMacro And TypeOfElement <> #PBBModule
-        If PosInCode >= EncompassingElementData(#PBBProcedure)\StartingPos And
-           PosInCode <= EncompassingElementData(#PBBProcedure)\EndingPos
-          CompilerIf #PBBReport
-            If OPDMod & #OPDFollowGetEncompassing
-              If PreComp$ : PreComp$ + #CR$ : EndIf
-              PreComp$ + "  Advance EndLimit to the end of the encompassing Procedure " +
-                         EncompassingElementData(#PBBProcedure)\ElementName$ +
-                         " (" + Str(EncompassingElementData(#PBBProcedure)\StartingPos) +
-                         " / " + Str(EncompassingElementData(#PBBProcedure)\EndingPos) + ")"
-            EndIf
-          CompilerEndIf
-          EndLimit = EncompassingElementData(#PBBProcedure)\EndingPos
-        ElseIf PosInCode >= EncompassingElementData(#PBBMacro)\StartingPos And
-               PosInCode <= EncompassingElementData(#PBBMacro)\EndingPos
-          CompilerIf #PBBReport
-            If OPDMod & #OPDFollowGetEncompassing
-              If PreComp$ : PreComp$ + #CR$ : EndIf
-              PreComp$ + "  Advance EndLimit to the end of the encompassing Macro  "
-            EndIf
-          CompilerEndIf
-          EndLimit = EncompassingElementData(#PBBMacro)\EndingPos
+        If PosInCode >= EncompassingElementData(#PBBProcedure)\StartingPos And PosInCode < EncompassingElementData(#PBBProcedure)\EndingPos
+          If EndLimit = 0 Or EncompassingElementData(#PBBProcedure)\EndingPos - 1 < EndLimit : EndLimit = EncompassingElementData(#PBBProcedure)\EndingPos - 1 : EndIf
+        ElseIf PosInCode >= EncompassingElementData(#PBBMacro)\StartingPos And PosInCode < EncompassingElementData(#PBBMacro)\EndingPos
+          If EndLimit = 0 Or EncompassingElementData(#PBBMacro)\EndingPos - 1 < EndLimit : EndLimit = EncompassingElementData(#PBBMacro)\EndingPos - 1 : EndIf
         EndIf
       EndIf
       ;
@@ -2960,21 +2835,6 @@ Procedure.s GetEncompassingLimitsAndName(TypeOfElement, FileName$, PosInCode,
          PosInCode > EncompassingElementData(#PBBProcedure)\StartingPos And
          PosInCode < EncompassingElementData(#PBBProcedure)\EndingPos And
          PosInCode >= EncompassingElementData(TypeOfElement)\LastUnsuccessfulStartingSearchPos
-        CompilerIf #PBBReport
-          If OPDMod & #OPDFollowGetEncompassing
-            If PreComp$ : PreComp$ + #CR$ : EndIf
-            PreComp$ + "  Skipping previous unsuccessful attempt  " + #CR$
-            PreComp$ + "      Procedure scope for " + EncompassingElementData(#PBBProcedure)\ElementName$ + ": " +
-                       Str(EncompassingElementData(#PBBProcedure)\StartingPos) + " / " +
-                       Str(EncompassingElementData(#PBBProcedure)\EndingPos) + #CR$
-            PreComp$ + "      PosInCode: " + Str(PosInCode) + #CR$
-            PreComp$ + "      LastUnsuccessfulStartingSearchPos: " + Str(EncompassingElementData(TypeOfElement)\LastUnsuccessfulStartingSearchPos)
-            OPDReport(PreComp$)
-          EndIf
-          If OPDMod & #OPDBuildOutExternalProcedureTiming
-            ReapTimer(6)
-          EndIf
-        CompilerEndIf
         ProcedureReturn ""
       EndIf
       ;
@@ -2986,12 +2846,6 @@ Procedure.s GetEncompassingLimitsAndName(TypeOfElement, FileName$, PosInCode,
           SearchEndLimit = Len(*SearchString\s)
         EndIf
         ;
-        CompilerIf #PBBReport
-          If OPDMod & #OPDFollowGetEncompassing
-            If PreComp$ : PreComp$ + #CR$ : EndIf
-            PreComp$ + "  Searching " + StartKeyWord$ + "/" + EndKeyWord$ + " from " + Str(PosInCode)
-          EndIf
-        CompilerEndIf
         ; When PosInCode is in active code, ignore block headers/closers located inside inactive CompilerIf zones
         SearchPos              = PosInCode
         SearchState\BufferAddr = 0
@@ -3022,18 +2876,6 @@ Procedure.s GetEncompassingLimitsAndName(TypeOfElement, FileName$, PosInCode,
           EncompassingElementData(TypeOfElement)\StartingPos   = SearchEndLimit + 1
           EncompassingElementData(TypeOfElement)\EndingPos     = 0
           EncompassingElementData(TypeOfElement)\LastSearchPos = PosInCode
-          CompilerIf #PBBReport
-            If OPDMod & #OPDFollowGetEncompassing
-              If PreComp$ : PreComp$ + #CR$ : EndIf
-              PreComp$ + "  " + StartKeyWord$ + " not found  " + #CR$
-              PreComp$ + "  EndLimit is: " + Str(EndLimit) + #CR$
-              If TypeOfElement <> #PBBProcedure
-                PreComp$ + "  Storing LastUnsuccessfulSearchContext$ : " +
-                           EncompassingElementData(#PBBProcedure)\ElementName$ +
-                           " / " + Str(PosInCode)
-              EndIf
-            EndIf
-          CompilerEndIf
           If TypeOfElement <> #PBBProcedure
             EncompassingElementData(TypeOfElement)\LastUnsuccessfulSearchContext$    = EncompassingElementData(#PBBProcedure)\ElementName$
             EncompassingElementData(TypeOfElement)\LastUnsuccessfulStartingSearchPos = PosInCode
@@ -3041,12 +2883,6 @@ Procedure.s GetEncompassingLimitsAndName(TypeOfElement, FileName$, PosInCode,
         ElseIf FoundPos + Len(EndKeyWord$) - 1 <= SearchEndLimit And
                FastMid(*SearchString_LCase\s, FoundPos, Len(EndKeyWord$)) = EndKeyWord$
           ; Closing keyword encountered before opening keyword: PosInCode is inside the element
-          CompilerIf #PBBReport
-            If OPDMod & #OPDFollowGetEncompassing
-              If PreComp$ : PreComp$ + #CR$ : EndIf
-              PreComp$ + "  " + EndKeyWord$ + " found first  "
-            EndIf
-          CompilerEndIf
           ;
           EncompassingElementData(TypeOfElement)\EndingPos = FoundPos + Len(EndKeyWord$)
           SearchPos                                        = PosInCode
@@ -3114,12 +2950,6 @@ Procedure.s GetEncompassingLimitsAndName(TypeOfElement, FileName$, PosInCode,
           EndIf
         Else
           ; Opening keyword found before closing keyword: PosInCode is outside the element
-          CompilerIf #PBBReport
-            If OPDMod & #OPDFollowGetEncompassing
-              If PreComp$ : PreComp$ + #CR$ : EndIf
-              PreComp$ + "  " + StartKeyWord$ + " found first  "
-            EndIf
-          CompilerEndIf
           EncompassingElementData(TypeOfElement)\StartingPos   = FoundPos
           EncompassingElementData(TypeOfElement)\EndingPos     = 0
           EncompassingElementData(TypeOfElement)\LastSearchPos = PosInCode
@@ -3141,18 +2971,6 @@ Procedure.s GetEncompassingLimitsAndName(TypeOfElement, FileName$, PosInCode,
       CopyStructure(@EncompassingElementData(TypeOfElement), *EncompassingElementData, EEDStruct)
     EndIf
     ;
-    CompilerIf #PBBReport
-      If OPDMod & #OPDFollowGetEncompassing
-        If *EncompassingElementData And EncompassingElementData(TypeOfElement)\ElementName$
-          If PreComp$ : PreComp$ + #CR$ : EndIf
-          PreComp$ + "  Found: " + EncompassingElementData(TypeOfElement)\ElementName$
-        EndIf
-        OPDReport(PreComp$)
-      EndIf
-      If OPDMod & #OPDBuildOutExternalProcedureTiming
-        ReapTimer(6)
-      EndIf
-    CompilerEndIf
     ;
     ProcedureReturn ReturnValue$
   EndIf
@@ -3441,42 +3259,6 @@ Procedure.i PrepareProjectTargetFiles(MakeCopy, List FilesToChange.FilesToChange
   ProcedureReturn #True
 EndProcedure
 ;
-Procedure AskAndPrepareProjectCopy(List FilesToChange.FilesToChangeStruct(), *TargetDir.String = 0)
-  ;
-  ; Role: Prompts the user to create a backup copy of the project before applying batch modifications,
-  ;       copying only the files referenced in PBB_FileListing() into a new folder, and populates FilesToChange().
-  ; Output: Returns #PB_MessageRequester_Yes (copy), #PB_MessageRequester_No (in-place), or #PB_MessageRequester_Cancel.
-  ;
-  Protected Res
-  Protected ChosenDir.String
-  ;
-  If Left(GetFilePart(PBBFicPrincipalPB$), Len("PureBasic_TempFile")) = "PureBasic_TempFile"
-    AlertInPBBWindow(GetTextFromCatalogPB("NotForTempFile"))
-    ProcedureReturn #PB_MessageRequester_Cancel
-  EndIf
-  ;
-  Res = AlertInPBBWindow(GetTextFromCatalogPB("MakeACopy"), "", 1, 0, 0, 0, "", #AW_YesNoOrCancel_YesByDefault)
-  If Res = #PB_MessageRequester_Cancel
-    ProcedureReturn #PB_MessageRequester_Cancel
-  EndIf
-  ;
-  If Res = #PB_MessageRequester_Yes
-    ChosenDir\s = InputRequester("", GetTextFromCatalogPB("SelectFolder"), GetDefaultProjectCopyDir())
-    If ChosenDir\s = ""
-      ProcedureReturn #PB_MessageRequester_Cancel
-    EndIf
-  EndIf
-  ;
-  If PrepareProjectTargetFiles(Bool(Res = #PB_MessageRequester_Yes), FilesToChange(), @ChosenDir) = #False
-    ProcedureReturn #PB_MessageRequester_Cancel
-  EndIf
-  ;
-  If *TargetDir
-    *TargetDir\s = ChosenDir\s
-  EndIf
-  ProcedureReturn Res
-EndProcedure
-;
 ; ----------------------------------------------------------------------------------
 ;                  ---- Line-ending & indentation restoration ----
 ; ----------------------------------------------------------------------------------
@@ -3601,10 +3383,191 @@ Procedure   ApplyLineEnding(*Code.String, LineEndingFormat)
   ProcedureReturn #True
 EndProcedure
 ;
-; IDE Options = PureBasic 6.41 (Windows - x64)
-; CursorPosition = 2652
-; FirstLine = 426
-; Folding = AAAAAEAAAAAAkAgBAA+
+; ===============================================================================
+; PUREBASIC 6.5+ EMBEDDED HELP (Fantaisie Software HelpTool)
+; ===============================================================================
+UsePNGImageDecoder()
+;
+CompilerIf #PB_Compiler_Version >= 650
+XIncludeFile "Fantaisie_Software\HelpTool.pb"
+;
+Global PBHelp65_Window = -1
+;
+Procedure PBHelp65_Close()
+  ;
+  ; Role: Hides the reusable PureBasic 6.5 help window instead of destroying it so subsequent clicks open instantly.
+  ;
+  If PBHelp65_Window >= 0 And IsWindow(PBHelp65_Window)
+    HideWindow(PBHelp65_Window, #True)
+  EndIf
+EndProcedure
+;
+Procedure PBHelp65_OnEvent()
+  ;
+  ; Role: Dispatches all gadget, resize, timer, and close events of the PureBasic 6.5 help window without touching PBBrowserMainProc.
+  ;
+  Select Event()
+    Case #PB_Event_Gadget
+      HelpTool::GadgetEvent(EventGadget(), EventType())
+    Case #PB_Event_SizeWindow
+      HelpTool::Resize(WindowWidth(PBHelp65_Window), WindowHeight(PBHelp65_Window))
+    Case #PB_Event_Timer
+      HelpTool::Timer()
+    Case #PB_Event_CloseWindow
+      PBHelp65_Close()
+  EndSelect
+EndProcedure
+;
+Procedure PBHelp65_LoadIcons(PBRoot$)
+  ;
+  ; Role: Loads the 8 navigation and tree icons for HelpTool::SetImages() from PureBasic's
+  ;       Themes\SilkTheme.zip when available, falling back per-icon to embedded IncludeBinary PNGs.
+  ;
+  Protected ZipPath$, PackID, EntryName$, EntrySize, *Buf, Img
+  Protected ImgBack, ImgForward, ImgHome, ImgFavorite, ImgEdit, ImgContents, ImgBranch, ImgLeaf
+  ;
+  ZipPath$ = PBRoot$ + "Themes\SilkTheme.zip"
+  If FileSize(ZipPath$) > 0
+    PackID = OpenPack(#PB_Any, ZipPath$, #PB_PackerPlugin_Zip)
+    If PackID
+      If ExaminePack(PackID)
+        While NextPackEntry(PackID)
+          EntryName$ = LCase(GetFilePart(PackEntryName(PackID)))
+          If EntryName$ = "arrow_left.png" Or EntryName$ = "arrow_right.png" Or EntryName$ = "house.png" Or EntryName$ = "helpfavorite.png" Or EntryName$ = "page_white_edit.png" Or EntryName$ = "helpindex.png" Or EntryName$ = "book.png" Or EntryName$ = "page_white.png"
+            EntrySize = PackEntrySize(PackID, #PB_Packer_UncompressedSize)
+            If EntrySize > 0
+              *Buf = AllocateMemory(EntrySize)
+              If *Buf
+                If UncompressPackMemory(PackID, *Buf, EntrySize) > 0
+                  Img = CatchImage(#PB_Any, *Buf, EntrySize)
+                  Select EntryName$
+                    Case "arrow_left.png"      : ImgBack     = Img
+                    Case "arrow_right.png"     : ImgForward  = Img
+                    Case "house.png"           : ImgHome     = Img
+                    Case "helpfavorite.png"    : ImgFavorite = Img
+                    Case "page_white_edit.png" : ImgEdit     = Img
+                    Case "helpindex.png"       : ImgContents = Img
+                    Case "book.png"            : ImgBranch   = Img
+                    Case "page_white.png"      : ImgLeaf     = Img
+                  EndSelect
+                EndIf
+                FreeMemory(*Buf)
+              EndIf
+            EndIf
+          EndIf
+        Wend
+      EndIf
+      ClosePack(PackID)
+    EndIf
+  EndIf
+  ;
+  ; Fallback to embedded SilkTheme PNGs for any icon not found in PureBasic's zip
+  If ImgBack = 0     : ImgBack     = CatchImage(#PB_Any, ?PBHelp65_Icon_Back,     ?PBHelp65_Icon_Back_End     - ?PBHelp65_Icon_Back)     : EndIf
+  If ImgForward = 0  : ImgForward  = CatchImage(#PB_Any, ?PBHelp65_Icon_Forward,  ?PBHelp65_Icon_Forward_End  - ?PBHelp65_Icon_Forward)  : EndIf
+  If ImgHome = 0     : ImgHome     = CatchImage(#PB_Any, ?PBHelp65_Icon_Home,     ?PBHelp65_Icon_Home_End     - ?PBHelp65_Icon_Home)     : EndIf
+  If ImgFavorite = 0 : ImgFavorite = CatchImage(#PB_Any, ?PBHelp65_Icon_Favorite, ?PBHelp65_Icon_Favorite_End - ?PBHelp65_Icon_Favorite) : EndIf
+  If ImgEdit = 0     : ImgEdit     = CatchImage(#PB_Any, ?PBHelp65_Icon_Edit,     ?PBHelp65_Icon_Edit_End     - ?PBHelp65_Icon_Edit)     : EndIf
+  If ImgContents = 0 : ImgContents = CatchImage(#PB_Any, ?PBHelp65_Icon_Contents, ?PBHelp65_Icon_Contents_End - ?PBHelp65_Icon_Contents) : EndIf
+  If ImgBranch = 0   : ImgBranch   = CatchImage(#PB_Any, ?PBHelp65_Icon_Branch,   ?PBHelp65_Icon_Branch_End   - ?PBHelp65_Icon_Branch)   : EndIf
+  If ImgLeaf = 0     : ImgLeaf     = CatchImage(#PB_Any, ?PBHelp65_Icon_Leaf,     ?PBHelp65_Icon_Leaf_End     - ?PBHelp65_Icon_Leaf)     : EndIf
+  ;
+  HelpTool::SetImages(ImgBack, ImgForward, ImgHome, ImgFavorite, ImgEdit, ImgContents, ImgBranch, ImgLeaf, "", "", "")
+EndProcedure
+;
+Procedure OpenPBHelp65(Keyword$, HelpZipPath$)
+  ;
+  ; Role: Opens the embedded Fantaisie Software HelpTool window on demand for PureBasic 6.5+ (Help\Help.zip),
+  ;       synchronizing language, SilkTheme icons, and dark mode with PBBrowser, and navigates to the resolved page.
+  ;
+  Protected LangFolder$, HelpLang$, PBRoot$, UserLibs$, Examples$, PageName$, HelpPath$
+  ;
+  If PBHelp65_Window < 0 Or IsWindow(PBHelp65_Window) = 0
+    PBRoot$   = GetPathPart(PureBasicProgAddr$)
+    UserLibs$ = PBRoot$ + "PureLibraries\UserLibraries\"
+    Examples$ = PBRoot$ + "Examples\"
+    ;
+    LangFolder$ = LCase(ReadStrPrefValue("PBBLanguageFolder", ""))
+    If FindString(LangFolder$, "francais") Or FindString(LangFolder$, "french")
+      HelpLang$ = "French"
+    ElseIf FindString(LangFolder$, "deutsch") Or FindString(LangFolder$, "german")
+      HelpLang$ = "German"
+    Else
+      HelpLang$ = "English"
+    EndIf
+    ;
+    PBHelp65_Window = OpenWindow(#PB_Any, 0, 0, 900, 650, "PureBasic Help", #PB_Window_SystemMenu | #PB_Window_MinimizeGadget | #PB_Window_MaximizeGadget | #PB_Window_SizeGadget | #PB_Window_ScreenCentered)
+    If PBHelp65_Window = 0
+      PBHelp65_Window = -1
+      ProcedureReturn #False
+    EndIf
+    ApplyDarkModeToWindow(PBHelp65_Window)
+    ;
+    HelpTool::CloseCallback = @PBHelp65_Close()
+    HelpTool::EnableDarkMode(IsDarkModeEnabled())
+    PBHelp65_LoadIcons(PBRoot$)
+    HelpTool::Setup(HelpLang$, "Windows", HelpZipPath$, UserLibs$, Examples$)
+    HelpTool::Create(PBHelp65_Window)
+    HelpTool::Resize(WindowWidth(PBHelp65_Window), WindowHeight(PBHelp65_Window))
+    ;
+    AddWindowTimer(PBHelp65_Window, 1, 1000)
+    BindEvent(#PB_Event_Gadget,      @PBHelp65_OnEvent(), PBHelp65_Window)
+    BindEvent(#PB_Event_SizeWindow,  @PBHelp65_OnEvent(), PBHelp65_Window)
+    BindEvent(#PB_Event_Timer,       @PBHelp65_OnEvent(), PBHelp65_Window)
+    BindEvent(#PB_Event_CloseWindow, @PBHelp65_OnEvent(), PBHelp65_Window)
+  Else
+    HelpTool::EnableDarkMode(IsDarkModeEnabled())
+    HideWindow(PBHelp65_Window, #False)
+    SetActiveWindow(PBHelp65_Window)
+  EndIf
+  ;
+  ; Resolve keyword to HelpTool page name (reusing PBHelpPaths() for language keywords like For -> for_next)
+  PageName$ = LCase(PurifyElementName(Keyword$))
+  If FindMapElement(PBHelpPaths(), PageName$) And PBHelpPaths() <> ""
+    HelpPath$ = ReplaceString(PBHelpPaths(), "\", "/")
+    PageName$ = LCase(GetFilePart(HelpPath$, #PB_FileSystem_NoExtension))
+    If PageName$ = "index"
+      PageName$ = "lib_" + LCase(GetFilePart(RTrim(GetPathPart(HelpPath$), "/")))
+    EndIf
+  EndIf
+  ;
+  If HelpTool::ShowPage(PageName$) = #False
+    HelpTool::ShowPage("reference")
+  EndIf
+  ProcedureReturn #True
+EndProcedure
+;
+DataSection
+  PBHelp65_Icon_Back:
+  IncludeBinary "Fantaisie_Software\SilkTheme\arrow_left.png"
+  PBHelp65_Icon_Back_End:
+  PBHelp65_Icon_Forward:
+  IncludeBinary "Fantaisie_Software\SilkTheme\arrow_right.png"
+  PBHelp65_Icon_Forward_End:
+  PBHelp65_Icon_Home:
+  IncludeBinary "Fantaisie_Software\SilkTheme\house.png"
+  PBHelp65_Icon_Home_End:
+  PBHelp65_Icon_Favorite:
+  IncludeBinary "Fantaisie_Software\SilkTheme\HelpFavorite.png"
+  PBHelp65_Icon_Favorite_End:
+  PBHelp65_Icon_Edit:
+  IncludeBinary "Fantaisie_Software\SilkTheme\page_white_edit.png"
+  PBHelp65_Icon_Edit_End:
+  PBHelp65_Icon_Contents:
+  IncludeBinary "Fantaisie_Software\SilkTheme\HelpIndex.png"
+  PBHelp65_Icon_Contents_End:
+  PBHelp65_Icon_Branch:
+  IncludeBinary "Fantaisie_Software\SilkTheme\book.png"
+  PBHelp65_Icon_Branch_End:
+  PBHelp65_Icon_Leaf:
+  IncludeBinary "Fantaisie_Software\SilkTheme\page_white.png"
+  PBHelp65_Icon_Leaf_End:
+EndDataSection
+CompilerEndIf
+;
+; IDE Options = PureBasic 6.40 (Windows - x64)
+; CursorPosition = 884
+; FirstLine = 181
+; Folding = AAAAAEeAEAEkkAg-
 ; EnableXP
 ; DPIAware
 ; UseMainFile = ..\..\PBBrowser.pb
